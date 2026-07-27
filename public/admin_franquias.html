@@ -288,28 +288,15 @@
         <div class="admin-layout">
             <!-- Coluna Esquerda: Cadastro e Lista de Franquias -->
             <div class="admin-column">
-                <h2 style="font-size: 18px; font-weight: 700; margin-bottom: 20px; color: var(--text-primary);" id="formTitle">Criar Nova Franquia</h2>
-                <form id="franchiseForm" onsubmit="handleSaveFranchise(event)" style="margin-bottom: 24px; display: flex; flex-direction: column; gap: 16px;">
-                    <input type="hidden" id="editFranchiseId">
-                    <div class="form-group" style="margin-bottom: 0;">
-                        <label for="franchiseNameInput">Nome da Franquia</label>
-                        <input type="text" id="franchiseNameInput" class="form-input" required placeholder="Ex: DKSOFT Franchising">
-                    </div>
-                    <div class="form-group" style="margin-bottom: 0;">
-                        <label for="franchiseDueDayInput">Dia Vencimento</label>
-                        <input type="number" id="franchiseDueDayInput" class="form-input" min="1" max="31" placeholder="Ex: 15">
-                    </div>
-                    <div style="display: flex; gap: 12px; margin-top: 8px;">
-                        <button type="submit" id="franchiseSaveBtn" class="btn-primary" style="flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px;">
-                            <span>💾 Salvar Franquia</span>
-                        </button>
-                        <button type="button" onclick="resetFranchiseForm()" id="cancelEditBtn" class="btn-action btn-edit" style="display: none; padding: 12px 20px; font-size: 14px; border-radius: 12px; margin-right: 0;">Cancelar</button>
-                    </div>
-                </form>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; gap: 12px;">
+                    <h2 style="font-size: 18px; font-weight: 700; color: var(--text-primary); margin: 0;">Franquias Cadastradas</h2>
+                    <button onclick="openCreateFranchiseModal()" class="btn-primary" style="padding: 10px 16px; font-size: 13px; border-radius: 12px;">➕ Nova Franquia</button>
+                </div>
 
-                <hr>
+                <div style="margin-bottom: 16px;">
+                    <input type="text" id="franchiseSearchInput" class="form-input" placeholder="Buscar por nome da franquia..." oninput="handleFranchiseSearch(this.value)">
+                </div>
 
-                <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 12px; color: var(--text-primary);">Franquias Cadastradas</h3>
                 <div style="overflow-x: auto;">
                     <table>
                         <thead>
@@ -351,7 +338,7 @@
                     <table>
                         <thead>
                             <tr>
-                                <th style="width: 100px;">ID Atend.</th>
+                                <th style="width: 100px; cursor: pointer; user-select: none;" onclick="toggleSchoolSort()">ID Atend. <span id="sortArrow">⇅</span></th>
                                 <th>Nome da Escola</th>
                                 <th style="width: 240px;">Franquia Vinculada</th>
                             </tr>
@@ -362,6 +349,32 @@
                     </table>
                 </div>
             </div>
+        </div>
+    </div>
+
+    <!-- MODAL DE FORMULÁRIO DE FRANQUIA (CRIAÇÃO / EDIÇÃO) -->
+    <div id="franchiseFormModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(4px); z-index: 1000000; align-items: center; justify-content: center; opacity: 0; transition: opacity 0.2s ease;">
+        <div class="modal-content" style="background: #ffffff; padding: 28px; border-radius: 20px; max-width: 450px; width: 90%; max-height: 90vh; overflow-y: auto; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1); transform: scale(0.9); transition: transform 0.2s ease; border: 1px solid rgba(0,0,0,0.05); text-align: left;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                <h3 id="franchiseFormModalTitle" style="font-size: 18px; font-weight: 700; color: #1e1b4b; margin: 0;">Criar Nova Franquia</h3>
+                <button type="button" onclick="closeFranchiseFormModal()" style="background: none; border: none; font-size: 22px; cursor: pointer; color: #64748b;">&times;</button>
+            </div>
+            
+            <form id="franchiseForm" onsubmit="handleSaveFranchise(event)" style="display: flex; flex-direction: column; gap: 16px;">
+                <input type="hidden" id="editFranchiseId">
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label for="franchiseNameInput">Nome da Franquia</label>
+                    <input type="text" id="franchiseNameInput" class="form-input" required placeholder="Ex: DKSOFT Franchising">
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label for="franchiseDueDayInput">Dia Vencimento</label>
+                    <input type="number" id="franchiseDueDayInput" class="form-input" min="1" max="31" placeholder="Ex: 15">
+                </div>
+                <div style="display: flex; gap: 12px; margin-top: 8px; justify-content: flex-end;">
+                    <button type="button" class="btn-action" style="background: rgba(0,0,0,0.05); color: var(--text-primary); border-color: var(--border-color);" onclick="closeFranchiseFormModal()">Cancelar</button>
+                    <button type="submit" id="franchiseSaveBtn" class="btn-primary" style="padding: 10px 20px; font-size: 14px;">💾 Salvar Franquia</button>
+                </div>
+            </form>
         </div>
     </div>
 
@@ -432,6 +445,8 @@
         let allSchools = [];
         let schoolSearchQuery = '';
         let schoolFilterMode = 'all'; // 'all', 'franchise', 'independent'
+        let schoolSortOrder = 'none'; // 'none', 'asc', 'desc'
+        let franchiseSearchQuery = '';
 
         // Inicialização
         document.addEventListener('DOMContentLoaded', () => {
@@ -501,10 +516,12 @@
         }
 
         async function loadData() {
-            await Promise.all([
-                loadFranchises(),
-                loadSchools()
-            ]);
+            try {
+                await loadFranchises();
+                await loadSchools();
+            } catch (err) {
+                console.error(err);
+            }
         }
 
         async function loadFranchises() {
@@ -527,16 +544,30 @@
             }
         }
 
+        function handleFranchiseSearch(val) {
+            franchiseSearchQuery = val;
+            renderFranchises();
+        }
+
         function renderFranchises() {
             const body = document.getElementById('franchiseTableBody');
             body.innerHTML = '';
             
-            if (franchises.length === 0) {
-                body.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-secondary);">Nenhuma franquia cadastrada.</td></tr>`;
+            let filtered = franchises;
+            if (franchiseSearchQuery) {
+                const query = franchiseSearchQuery.toLowerCase().trim();
+                filtered = franchises.filter(f => 
+                    String(f.id).includes(query) ||
+                    String(f.nome).toLowerCase().includes(query)
+                );
+            }
+
+            if (filtered.length === 0) {
+                body.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-secondary);">Nenhuma franquia corresponde aos filtros.</td></tr>`;
                 return;
             }
 
-            franchises.forEach(f => {
+            filtered.forEach(f => {
                 const tr = document.createElement('tr');
                 tr.innerHTML = `
                     <td>${f.id}</td>
@@ -547,7 +578,7 @@
                     </td>
                     <td style="text-align: center;">
                         <button class="btn-action" style="background: #4f46e5; border-color: #4f46e5; color: #ffffff; padding: 6px 12px; font-size: 13px;" onclick="openFranchiseOptionsModal(${f.id}, '${escapeQuote(f.nome)}')">⚙️ Opções</button>
-                        <button class="btn-action btn-edit" onclick="editFranchise(${f.id}, '${escapeQuote(f.nome)}', ${f.dia_vencimento || 'null'})">Editar</button>
+                        <button class="btn-action btn-edit" onclick="openEditFranchiseModal(${f.id}, '${escapeQuote(f.nome)}', ${f.dia_vencimento || 'null'})">Editar</button>
                         <button class="btn-action btn-delete" onclick="deleteFranchise(${f.id})">Excluir</button>
                     </td>
                 `;
@@ -575,6 +606,33 @@
             }
         }
 
+        function toggleSchoolSort() {
+            if (schoolSortOrder === 'none') {
+                schoolSortOrder = 'asc';
+            } else if (schoolSortOrder === 'asc') {
+                schoolSortOrder = 'desc';
+            } else {
+                schoolSortOrder = 'none';
+            }
+            updateSortIndicator();
+            filterAndRenderSchools();
+        }
+
+        updateSortIndicator(); // Certifica de atualizar na inicialização se necessário
+
+        function updateSortIndicator() {
+            const arrow = document.getElementById('sortArrow');
+            if (arrow) {
+                if (schoolSortOrder === 'asc') {
+                    arrow.textContent = ' ▲';
+                } else if (schoolSortOrder === 'desc') {
+                    arrow.textContent = ' ▼';
+                } else {
+                    arrow.textContent = ' ⇅';
+                }
+            }
+        }
+
         function filterAndRenderSchools() {
             let filtered = allSchools;
 
@@ -592,6 +650,16 @@
                 filtered = filtered.filter(s => s.franquia_id !== null && s.franquia_id !== '');
             } else if (schoolFilterMode === 'independent') {
                 filtered = filtered.filter(s => s.franquia_id === null || s.franquia_id === '');
+            }
+
+            // Ordenação por ID Atendimento
+            if (schoolSortOrder === 'asc') {
+                filtered.sort((a, b) => Number(a.id_atendimento) - Number(b.id_atendimento));
+            } else if (schoolSortOrder === 'desc') {
+                filtered.sort((a, b) => Number(b.id_atendimento) - Number(a.id_atendimento));
+            } else {
+                // Padrão: por nome_fantasia ASC
+                filtered.sort((a, b) => (a.nome_fantasia || '').localeCompare(b.nome_fantasia || ''));
             }
 
             renderSchools(filtered);
@@ -663,6 +731,7 @@
 
                 if (response.ok) {
                     showToast(id ? 'Franquia atualizada com sucesso!' : 'Franquia criada com sucesso!');
+                    closeFranchiseFormModal();
                     resetFranchiseForm();
                     loadData();
                 } else {
@@ -675,20 +744,45 @@
             }
         }
 
-        function editFranchise(id, nome, diaVencimento) {
+        function openCreateFranchiseModal() {
+            resetFranchiseForm();
+            document.getElementById('franchiseFormModalTitle').textContent = 'Criar Nova Franquia';
+            
+            const modal = document.getElementById('franchiseFormModal');
+            modal.style.display = 'flex';
+            setTimeout(() => {
+                modal.style.opacity = '1';
+                modal.querySelector('.modal-content').style.transform = 'scale(1)';
+            }, 10);
+        }
+
+        function openEditFranchiseModal(id, nome, diaVencimento) {
             document.getElementById('editFranchiseId').value = id;
             document.getElementById('franchiseNameInput').value = nome;
             document.getElementById('franchiseDueDayInput').value = diaVencimento || '';
-            document.getElementById('formTitle').textContent = 'Editar Franquia';
-            document.getElementById('cancelEditBtn').style.display = 'inline-block';
+            document.getElementById('franchiseFormModalTitle').textContent = 'Editar Franquia';
+
+            const modal = document.getElementById('franchiseFormModal');
+            modal.style.display = 'flex';
+            setTimeout(() => {
+                modal.style.opacity = '1';
+                modal.querySelector('.modal-content').style.transform = 'scale(1)';
+            }, 10);
+        }
+
+        function closeFranchiseFormModal() {
+            const modal = document.getElementById('franchiseFormModal');
+            modal.style.opacity = '0';
+            modal.querySelector('.modal-content').style.transform = 'scale(0.9)';
+            setTimeout(() => {
+                modal.style.display = 'none';
+            }, 200);
         }
 
         function resetFranchiseForm() {
             document.getElementById('editFranchiseId').value = '';
             document.getElementById('franchiseNameInput').value = '';
             document.getElementById('franchiseDueDayInput').value = '';
-            document.getElementById('formTitle').textContent = 'Criar Nova Franquia';
-            document.getElementById('cancelEditBtn').style.display = 'none';
         }
 
         async function deleteFranchise(id) {
