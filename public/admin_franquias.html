@@ -338,7 +338,7 @@
                     <table>
                         <thead>
                             <tr>
-                                <th style="width: 100px; cursor: pointer; user-select: none;" onclick="toggleSchoolSort()">ID Atend. <span id="sortArrow">⇅</span></th>
+                                <th style="width: 100px; cursor: pointer; user-select: none;" onclick="toggleSchoolSort()">ID Atend. <span id="sortArrow">▲</span></th>
                                 <th>Nome da Escola</th>
                                 <th style="width: 240px;">Franquia Vinculada</th>
                             </tr>
@@ -445,7 +445,7 @@
         let allSchools = [];
         let schoolSearchQuery = '';
         let schoolFilterMode = 'all'; // 'all', 'franchise', 'independent'
-        let schoolSortOrder = 'none'; // 'none', 'asc', 'desc'
+        let schoolSortOrder = 'asc'; // 'asc', 'desc'
         let franchiseSearchQuery = '';
 
         // Inicialização
@@ -607,28 +607,22 @@
         }
 
         function toggleSchoolSort() {
-            if (schoolSortOrder === 'none') {
-                schoolSortOrder = 'asc';
-            } else if (schoolSortOrder === 'asc') {
+            if (schoolSortOrder === 'asc') {
                 schoolSortOrder = 'desc';
             } else {
-                schoolSortOrder = 'none';
+                schoolSortOrder = 'asc';
             }
             updateSortIndicator();
             filterAndRenderSchools();
         }
-
-        updateSortIndicator(); // Certifica de atualizar na inicialização se necessário
 
         function updateSortIndicator() {
             const arrow = document.getElementById('sortArrow');
             if (arrow) {
                 if (schoolSortOrder === 'asc') {
                     arrow.textContent = ' ▲';
-                } else if (schoolSortOrder === 'desc') {
-                    arrow.textContent = ' ▼';
                 } else {
-                    arrow.textContent = ' ⇅';
+                    arrow.textContent = ' ▼';
                 }
             }
         }
@@ -652,14 +646,11 @@
                 filtered = filtered.filter(s => s.franquia_id === null || s.franquia_id === '');
             }
 
-            // Ordenação por ID Atendimento
-            if (schoolSortOrder === 'asc') {
-                filtered.sort((a, b) => Number(a.id_atendimento) - Number(b.id_atendimento));
-            } else if (schoolSortOrder === 'desc') {
+            // Ordenação por ID Atendimento (crescente ou decrescente)
+            if (schoolSortOrder === 'desc') {
                 filtered.sort((a, b) => Number(b.id_atendimento) - Number(a.id_atendimento));
             } else {
-                // Padrão: por nome_fantasia ASC
-                filtered.sort((a, b) => (a.nome_fantasia || '').localeCompare(b.nome_fantasia || ''));
+                filtered.sort((a, b) => Number(a.id_atendimento) - Number(b.id_atendimento));
             }
 
             renderSchools(filtered);
