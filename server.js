@@ -3211,6 +3211,15 @@ app.post('/api/whatsapp/disconnect', async (req, res) => {
     res.json({ success: true, message: 'WhatsApp desconectado com sucesso!' });
 });
 
+// Middleware para tratar erros 404 (página não encontrada)
+app.use((req, res, next) => {
+    if (req.method === 'GET' && !req.path.startsWith('/api/')) {
+        res.status(404).sendFile(path.join(__dirname, 'public', '404.html'));
+    } else {
+        res.status(404).json({ error: 'Not found' });
+    }
+});
+
 // Rotina de Sincronização Diária de Pagamentos
 async function runAllSchoolsPaymentSync() {
     console.log('[Payment Sync] Iniciando rotina diária de sincronização de pagamentos...');
