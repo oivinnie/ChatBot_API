@@ -167,6 +167,10 @@ async function loadConfig() {
 
     try {
         const response = await fetch(`/api/config?i=${hash}`);
+        if (response.status === 404) {
+            window.location.href = '/404.html';
+            return;
+        }
         if (response.status === 403) {
             const data = await response.json();
             if (data.error === 'PAYMENT_BLOCKED') {
