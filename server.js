@@ -2272,7 +2272,13 @@ app.get('/admin/franquias', (req, res) => {
 // Login do suporte
 app.post('/api/admin/franquias/login', (req, res) => {
     const { code, password } = req.body;
-    if (code === '123456' && password === '3529') {
+    const adminCode = process.env.ADMIN_CODE;
+    const adminPassword = process.env.ADMIN_PASSWORD;
+    if (!adminCode || !adminPassword) {
+        console.error('Erro de configuração: ADMIN_CODE ou ADMIN_PASSWORD não estão definidas no arquivo .env');
+        return res.status(500).json({ error: 'CONFIG_ERROR', message: 'Configuração de autenticação pendente no servidor.' });
+    }
+    if (code === adminCode && password === adminPassword) {
         const token = crypto.randomBytes(32).toString('hex');
         activeAdminTokens.add(token);
         return res.json({ success: true, token });

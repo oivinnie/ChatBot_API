@@ -4,10 +4,18 @@
  * Pasta: Components/crypto.js
  */
 
+require('dotenv').config();
 const crypto = require('crypto');
 
+if (!process.env.CHATBOT_ENCRYPTION_KEY) {
+    throw new Error('FATAL: A variável CHATBOT_ENCRYPTION_KEY não está definida no arquivo .env');
+}
+if (!process.env.PORTAL_ALUNO_KEY) {
+    throw new Error('FATAL: A variável PORTAL_ALUNO_KEY não está definida no arquivo .env');
+}
+
 // Chave e IV para criptografia AES-256-CBC do chatbot (chave de 32 bytes)
-const ENCRYPTION_KEY = Buffer.from('dK$oft_S3cr3tKey_F0r_Encrypt10n!', 'utf-8');
+const ENCRYPTION_KEY = Buffer.from(process.env.CHATBOT_ENCRYPTION_KEY, 'utf-8');
 const IV_LENGTH = 16;
 
 /**
@@ -57,7 +65,7 @@ function decrypt(text) {
  * @param {string} key 
  * @returns {string} base64url
  */
-function encryptId_portal_aluno(id, key = 'dksof') {
+function encryptId_portal_aluno(id, key = process.env.PORTAL_ALUNO_KEY) {
     if (!id && id !== 0) return '';
     const iv = crypto.randomBytes(16);
     const keyBuf = Buffer.alloc(32, 0);
@@ -77,7 +85,7 @@ function encryptId_portal_aluno(id, key = 'dksof') {
  * @param {string} key 
  * @returns {string|null} id_atendimento ou null
  */
-function decryptId_portal_aluno(encryptedId, key = 'dksof') {
+function decryptId_portal_aluno(encryptedId, key = process.env.PORTAL_ALUNO_KEY) {
     if (!encryptedId || typeof encryptedId !== 'string') return null;
     try {
         let base64 = encryptedId.replace(/-/g, '+').replace(/_/g, '/');
