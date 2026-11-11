@@ -1,39 +1,38 @@
 /**
  * DKSOFT Chatbot - Admin Dashboard frontend logic
- * Autor: Vinicius P Barbosa
  * Copyright © 2026.
  */
 
 const themes = {
     indigo: {
-        bgColor: '#f3f4f6',
+        bgColor: '#e0e7ff',
         primaryGradient: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
-        bodyBg: 'radial-gradient(at 0% 0%, rgba(79, 70, 229, 0.08) 0px, transparent 50%), radial-gradient(at 100% 0%, rgba(6, 182, 212, 0.08) 0px, transparent 50%), radial-gradient(at 50% 100%, rgba(124, 58, 237, 0.05) 0px, transparent 50%)'
+        bodyBg: 'radial-gradient(at 0% 0%, rgba(79, 70, 229, 0.18) 0px, transparent 55%), radial-gradient(at 100% 0%, rgba(6, 182, 212, 0.16) 0px, transparent 55%), radial-gradient(at 50% 100%, rgba(124, 58, 237, 0.14) 0px, transparent 55%), linear-gradient(135deg, #e0e7ff 0%, #ede9fe 50%, #dbeafe 100%)'
     },
     blue: {
-        bgColor: '#e0f2fe',
+        bgColor: '#dbeafe',
         primaryGradient: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
-        bodyBg: 'radial-gradient(at 0% 0%, rgba(2, 132, 199, 0.1) 0px, transparent 50%), radial-gradient(at 100% 0%, rgba(56, 189, 248, 0.1) 0px, transparent 50%)'
+        bodyBg: 'radial-gradient(at 0% 0%, rgba(2, 132, 199, 0.18) 0px, transparent 55%), radial-gradient(at 100% 0%, rgba(56, 189, 248, 0.15) 0px, transparent 55%), linear-gradient(135deg, #dbeafe 0%, #e0f2fe 55%, #cffafe 100%)'
     },
     green: {
-        bgColor: '#dcfce7',
+        bgColor: '#d1fae5',
         primaryGradient: 'linear-gradient(135deg, #059669 0%, #047857 100%)',
-        bodyBg: 'radial-gradient(at 0% 0%, rgba(5, 150, 105, 0.1) 0px, transparent 50%), radial-gradient(at 100% 0%, rgba(52, 211, 153, 0.1) 0px, transparent 50%)'
+        bodyBg: 'radial-gradient(at 0% 0%, rgba(5, 150, 105, 0.18) 0px, transparent 55%), radial-gradient(at 100% 0%, rgba(52, 211, 153, 0.15) 0px, transparent 55%), linear-gradient(135deg, #d1fae5 0%, #dcfce7 55%, #ccfbf1 100%)'
     },
     pink: {
         bgColor: '#fce7f3',
         primaryGradient: 'linear-gradient(135deg, #db2777 0%, #be185d 100%)',
-        bodyBg: 'radial-gradient(at 0% 0%, rgba(219, 39, 119, 0.1) 0px, transparent 50%), radial-gradient(at 100% 0%, rgba(244, 114, 182, 0.1) 0px, transparent 50%)'
+        bodyBg: 'radial-gradient(at 0% 0%, rgba(219, 39, 119, 0.18) 0px, transparent 55%), radial-gradient(at 100% 0%, rgba(244, 114, 182, 0.15) 0px, transparent 55%), linear-gradient(135deg, #fce7f3 0%, #fae8ff 55%, #ffe4e6 100%)'
     },
     amber: {
         bgColor: '#fef3c7',
         primaryGradient: 'linear-gradient(135deg, #d97706 0%, #b45309 100%)',
-        bodyBg: 'radial-gradient(at 0% 0%, rgba(217, 119, 6, 0.1) 0px, transparent 50%), radial-gradient(at 100% 0%, rgba(251, 191, 36, 0.1) 0px, transparent 50%)'
+        bodyBg: 'radial-gradient(at 0% 0%, rgba(217, 119, 6, 0.18) 0px, transparent 55%), radial-gradient(at 100% 0%, rgba(251, 191, 36, 0.15) 0px, transparent 55%), linear-gradient(135deg, #fef3c7 0%, #ffedd5 55%, #fef9c3 100%)'
     },
     gray: {
-        bgColor: '#e5e7eb',
+        bgColor: '#cbd5e1',
         primaryGradient: 'linear-gradient(135deg, #374151 0%, #1f2937 100%)',
-        bodyBg: 'radial-gradient(at 0% 0%, rgba(55, 65, 81, 0.1) 0px, transparent 50%), radial-gradient(at 100% 0%, rgba(156, 163, 175, 0.1) 0px, transparent 50%)'
+        bodyBg: 'radial-gradient(at 0% 0%, rgba(55, 65, 81, 0.18) 0px, transparent 55%), radial-gradient(at 100% 0%, rgba(148, 163, 184, 0.16) 0px, transparent 55%), linear-gradient(135deg, #cbd5e1 0%, #e2e8f0 50%, #f1f5f9 100%)'
     }
 };
 

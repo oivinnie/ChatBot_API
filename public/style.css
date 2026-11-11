@@ -1,6 +1,5 @@
 /**
  * DKSOFT Chatbot
- * Autor: Vinicius P Barbosa
  * Copyright © 2026.
  * É proibida a reprodução ou distribuição sem autorização.
  */
