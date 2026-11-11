@@ -1,6 +1,6 @@
 const mysql = require('mysql2/promise');
-require('dotenv').config();
-const { encryptId_portal_aluno, decryptId_portal_aluno } = require('./Components/crypto');
+require('./src/config/env');
+const { encryptId_portal_aluno, decryptId_portal_aluno } = require('./src/services/cryptoService');
 
 async function main() {
     const connection = await mysql.createConnection({
@@ -167,16 +167,21 @@ async function main() {
         );
         if (unlinkedRows.length > 0) {
             let dkConn = null;
-            try {
-                dkConn = await mysql.createConnection({
-                    host: process.env.DKSOFT_DB_HOST || 'mysql30-farm1.kinghost.net',
-                    user: process.env.DKSOFT_DB_USER || 'dksoft19',
-                    password: process.env.DKSOFT_DB_PASSWORD || 'escola',
-                    database: process.env.DKSOFT_DB_NAME || 'dksoft19',
-                    connectTimeout: 4000
-                });
-            } catch (dkErr) {
-                console.warn('Could not connect to dksoft19 for backfill (skipping remote lookup):', dkErr.message);
+            if (process.env.DKSOFT_DB_HOST && process.env.DKSOFT_DB_USER && process.env.DKSOFT_DB_PASSWORD && process.env.DKSOFT_DB_NAME) {
+                try {
+                    dkConn = await mysql.createConnection({
+                        host: process.env.DKSOFT_DB_HOST,
+                        port: parseInt(process.env.DKSOFT_DB_PORT || '3306', 10),
+                        user: process.env.DKSOFT_DB_USER,
+                        password: process.env.DKSOFT_DB_PASSWORD,
+                        database: process.env.DKSOFT_DB_NAME,
+                        connectTimeout: 4000
+                    });
+                } catch (dkErr) {
+                    console.warn('Could not connect to dksoft19 for backfill (skipping remote lookup):', dkErr.message);
+                }
+            } else {
+                console.warn('DKSOFT_DB_* environment variables not set (skipping remote lookup).');
             }
 
             for (const row of unlinkedRows) {

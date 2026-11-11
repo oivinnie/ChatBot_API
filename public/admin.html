@@ -7,7 +7,7 @@
     <meta name="color-scheme" content="light only">
     <title>Configurações do chatbot DKSoft</title>
     <link rel="stylesheet" href="style.css?v=5">
-	<link rel="icon" href="/favicon.ico" type="image/x-icon">
+	<link rel="icon" href="/favicon.ico?v=2" type="image/x-icon">
     <script>
         // Proteção extra contra versões antigas do Dark Reader que ignoram <meta name="darkreader-lock">
         (function blockDarkReader() {
@@ -125,22 +125,14 @@
 			</div>
 
 			<div class="form-group" style="text-align: left;">
-				<label for="loginSchoolCnpj" style="font-size: 12px;">CNPJ da Escola</label>
-				<input type="text" id="loginSchoolCnpj" placeholder="Ex: 00.000.000/0000-00" required style="width: 100%; box-sizing: border-box; padding: 12px 16px; font-size: 15px;">
+				<label for="loginSchoolCnpj" style="font-size: 12px;">CNPJ</label>
+				<input type="text" id="loginSchoolCnpj" placeholder="Ex: 00.000.000/0000-00" maxlength="18" required style="width: 100%; box-sizing: border-box; padding: 12px 16px; font-size: 15px;">
 			</div>
 
 			<button type="button" id="loginValidateBtn" class="admin-btn btn-save" style="width: 100%; padding: 12px 16px; margin: 6px 0 0 0; font-size: 15px;">
 				<span>🚪 Acessar</span>
 			</button>
 		</form>
-
-            <!-- Mensagem de erro específica para DKAPP Inativo -->
-            <div id="dkappInactiveWarning" style="display: none; margin-top: 16px; padding: 14px; background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.2); border-radius: 12px; text-align: center; width: 100%; max-width: 340px; box-sizing: border-box;">
-                <p style="margin: 0 0 6px 0; font-size: 14px; color: #ef4444; font-weight: 600; line-height: 1.4;">Entre em contato com o suporte para mais informações</p>
-                <a href="https://suportedksoft.com.br/portal_cliente/" target="_blank" style="font-size: 16px; color: #3b82f6; font-weight: 600; text-decoration: underline;">
-                    Ir para o Portal do Cliente
-                </a>
-            </div>
         </div>
 
         <!-- Divisor vertical -->
@@ -179,12 +171,6 @@
                     🚪 Sair / Outra Escola
                 </button>
             </div>
-        </div>
-
-        <!-- Banner de Mensalidade em Aberto -->
-        <div id="overduePaymentBanner" style="display: none; background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.2); border-radius: 12px; padding: 14px 20px; align-items: center; gap: 12px; color: #ef4444; font-weight: 600; font-size: 14px; font-family: 'Outfit', sans-serif;">
-            <span>⚠️</span>
-            <span>Garanta que o chatbot continue funcional quitando sua mensalidade DKSoft.</span>
         </div>
 
         <!-- Form de Configurações -->
@@ -290,7 +276,7 @@
                         <div class="option-toggle-list">
                             <label class="option-toggle-item">
                                 <input type="checkbox" id="showFinanceiro">
-                                <span>💳 Financeiro (Boletos e PIX)</span>
+                                <span>💳 Financeiro (Boletos e PIX PJ Bank)</span>
                             </label>
                             <label class="option-toggle-item">
                                 <input type="checkbox" id="showBoletim">

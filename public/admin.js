@@ -54,7 +54,6 @@ const loginSection = document.getElementById('loginSection');
 const loginSchoolId = document.getElementById('loginSchoolId');
 const loginSchoolCnpj = document.getElementById('loginSchoolCnpj');
 const loginValidateBtn = document.getElementById('loginValidateBtn');
-const dkappInactiveWarning = document.getElementById('dkappInactiveWarning');
 
 // DOM Elements - Config Section
 const configSection = document.getElementById('configSection');
@@ -239,13 +238,41 @@ function formatPhone(value) {
     }
 }
 
-// Função para formatar data (AAAA-MM-DD para DD/MM/AAAA) sem problemas de fuso
-function formatDate(dateStr) {
-    if (!dateStr) return '';
-    const datePart = dateStr.split('T')[0];
-    const parts = datePart.split('-');
-    if (parts.length !== 3) return '';
-    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+/**
+ * Formata CPF (<= 11 dígitos) ou CNPJ (12-14 dígitos) durante a digitação.
+ */
+function formatCnpjOrCpf(value) {
+    if (!value) return '';
+    const d = String(value).replace(/\D/g, '').slice(0, 14);
+    if (!d) return '';
+    if (d.length <= 11) {
+        if (d.length <= 3) return d;
+        if (d.length <= 6) return `${d.slice(0, 3)}.${d.slice(3)}`;
+        if (d.length <= 9) return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6)}`;
+        return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`;
+    }
+    if (d.length <= 12) {
+        return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8)}`;
+    }
+    return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}`;
+}
+
+/**
+ * Aplica máscara de entrada preservando a posição do cursor.
+ */
+function attachMaskedInput(inputEl, formatter) {
+    if (!inputEl) return;
+    inputEl.addEventListener('input', (e) => {
+        const start = e.target.selectionStart;
+        const originalLen = e.target.value.length;
+        const formatted = formatter(e.target.value);
+        e.target.value = formatted;
+        const newLen = formatted.length;
+        if (typeof start === 'number') {
+            const nextPos = Math.max(0, start + (newLen - originalLen));
+            e.target.selectionStart = e.target.selectionEnd = nextPos;
+        }
+    });
 }
 
 function updateHeaderTitle() {
@@ -588,32 +615,10 @@ async function loadConfig() {
             window.location.href = '/404.html';
             return;
         }
-        if (response.status === 403) {
-            const data = await response.json();
-            if (data.error === 'PAYMENT_BLOCKED') {
-                document.body.classList.remove('admin-panel-active');
-                configSection.style.display = 'none';
-                loginSection.style.display = 'flex';
-                applyTheme('indigo');
-                showLoginWarning(data.message || 'Mensalidade em aberto. Regularize seu chatbot acessando o Portal do Cliente.');
-                return;
-            }
+        if (!response.ok) {
+            throw new Error(`Erro ao carregar configurações (${response.status})`);
         }
         const config = await response.json();
-        
-        const overduePaymentBanner = document.getElementById('overduePaymentBanner');
-        if (overduePaymentBanner) {
-            if (config.overdue) {
-                const vencFormatted = formatDate(config.vencimento);
-                const bannerText = overduePaymentBanner.querySelector('span:nth-child(2)');
-                if (bannerText) {
-                    bannerText.textContent = `Garanta que o chatbot continue funcional quitando sua mensalidade DKSoft. Vencimento: ${vencFormatted}`;
-                }
-                overduePaymentBanner.style.display = 'flex';
-            } else {
-                overduePaymentBanner.style.display = 'none';
-            }
-        }
 
         primarySchoolInfo = {
             id_atendimento: config.id_atendimento || '',
@@ -912,18 +917,8 @@ function setButtonsState(disabled, textSave = '💾 Salvar Configurações') {
     }
 }
 
-// Exibe caixa vermelha com aviso no login
-function showLoginWarning(message) {
-    if (dkappInactiveWarning) {
-        const p = dkappInactiveWarning.querySelector('p');
-        if (p) p.textContent = message;
-        dkappInactiveWarning.style.display = 'block';
-    }
-}
-
 // Valida a escola na base central MySQL (Login/Entrada)
 async function validateSchool() {
-    if (dkappInactiveWarning) dkappInactiveWarning.style.display = 'none';
     const idVal = loginSchoolId.value.trim();
     const cnpjVal = loginSchoolCnpj.value.trim();
     
@@ -944,7 +939,6 @@ async function validateSchool() {
             body: JSON.stringify({ id_atendimento: idVal, cnpj: cnpjVal })
         });
         
-        const status = response.status;
         const data = await response.json();
         
         loginValidateBtn.disabled = false;
@@ -960,10 +954,6 @@ async function validateSchool() {
                     window.location.search = '?i=' + data.hash;
                 }
             });
-        } else if (data.error === 'PAYMENT_BLOCKED' || status === 403 && data.error === 'PAYMENT_BLOCKED') {
-            showLoginWarning(data.message || 'Regularize o acesso no Portal do Cliente.');
-        } else if (data.error === 'DKAPP_INACTIVE' || status === 403 || data.error === 'DKAPP_INACTIVE') {
-            showLoginWarning('Entre em contato com o suporte para mais informações.');
         } else {
             showAlert('error', `Atenção: ${data.error}`);
         }
@@ -1108,19 +1098,8 @@ if (widgetText) {
         markDirty(true);
     });
 }
-if (newSchoolWhatsapp) {
-    newSchoolWhatsapp.addEventListener('input', (e) => {
-        const start = e.target.selectionStart;
-        const originalLen = e.target.value.length;
-        const formatted = formatPhone(e.target.value);
-        e.target.value = formatted;
-        const newLen = formatted.length;
-        if (typeof start === 'number') {
-            const nextPos = Math.max(0, start + (newLen - originalLen));
-            e.target.selectionStart = e.target.selectionEnd = nextPos;
-        }
-    });
-}
+attachMaskedInput(newSchoolWhatsapp, formatPhone);
+attachMaskedInput(loginSchoolCnpj, formatCnpjOrCpf);
 if (addSchoolModal) {
     addSchoolModal.addEventListener('click', (e) => {
         if (e.target === e.currentTarget) {

@@ -1,4 +1,4 @@
-require('dotenv').config();
+require('./src/config/env');
 const puppeteer = require('puppeteer');
 
 async function test() {
