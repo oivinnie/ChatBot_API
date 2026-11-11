@@ -3,6 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="darkreader-lock">
+    <meta name="color-scheme" content="light only">
     <title>Administração de Franquias - Chatbot</title>
     <link rel="stylesheet" href="/style.css">
     <link rel="icon" href="/favicon.ico" type="image/x-icon">
@@ -399,16 +401,7 @@
                             <input type="checkbox" id="foShowFinanceiro" style="width: 18px; height: 18px; accent-color: #4f46e5;"> Financeiro
                         </label>
                         <label style="display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer;">
-                            <input type="checkbox" id="foShowHorarios" style="width: 18px; height: 18px; accent-color: #4f46e5;"> Horários
-                        </label>
-                        <label style="display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer;">
                             <input type="checkbox" id="foShowBoletim" style="width: 18px; height: 18px; accent-color: #4f46e5;"> Boletim
-                        </label>
-                        <label style="display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer;">
-                            <input type="checkbox" id="foShowPlataforma" style="width: 18px; height: 18px; accent-color: #4f46e5;"> Acesso da Plataforma
-                        </label>
-                        <label style="display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer;">
-                            <input type="checkbox" id="foShowConteudo" style="width: 18px; height: 18px; accent-color: #4f46e5;"> Conteúdo Online
                         </label>
                         <label style="display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer;">
                             <input type="checkbox" id="foShowValidador" style="width: 18px; height: 18px; accent-color: #4f46e5;"> Validador de Certificado
@@ -843,10 +836,7 @@
                 const data = await response.json();
                 
                 document.getElementById('foShowFinanceiro').checked = data.show_financeiro !== false;
-                document.getElementById('foShowHorarios').checked = data.show_horarios !== false;
                 document.getElementById('foShowBoletim').checked = data.show_boletim !== false;
-                document.getElementById('foShowPlataforma').checked = data.show_plataforma !== false;
-                document.getElementById('foShowConteudo').checked = data.show_conteudo !== false;
                 document.getElementById('foShowValidador').checked = data.show_validador !== false;
                 document.getElementById('foShowInteressados').checked = data.show_interessados !== false;
                 document.getElementById('foShowTodasParcelas').checked = data.show_todas_parcelas !== false;
@@ -878,16 +868,13 @@
 
             const payload = {
                 show_financeiro: document.getElementById('foShowFinanceiro').checked,
-                show_horarios: document.getElementById('foShowHorarios').checked,
                 show_boletim: document.getElementById('foShowBoletim').checked,
-                show_plataforma: document.getElementById('foShowPlataforma').checked,
-                show_conteudo: document.getElementById('foShowConteudo').checked,
                 show_validador: document.getElementById('foShowValidador').checked,
                 show_interessados: document.getElementById('foShowInteressados').checked,
                 show_todas_parcelas: document.getElementById('foShowTodasParcelas').checked
             };
 
-            if (!payload.show_financeiro && !payload.show_horarios && !payload.show_boletim && !payload.show_plataforma && !payload.show_conteudo && !payload.show_validador && !payload.show_interessados) {
+            if (!payload.show_financeiro && !payload.show_boletim && !payload.show_validador && !payload.show_interessados) {
                 showToast('Selecione pelo menos uma opção para o chatbot.', true);
                 return;
             }

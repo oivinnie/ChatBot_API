@@ -155,7 +155,9 @@ function showTypingIndicator() {
     typingIndicator.appendChild(indicatorContent);
     chatLog.appendChild(typingIndicator);
     setTimeout(() => {
-        chatLog.scrollTop = typingIndicator.offsetTop - chatLog.offsetTop;
+        if (typingIndicator && chatLog) {
+            chatLog.scrollTop = typingIndicator.offsetTop - chatLog.offsetTop;
+        }
     }, 50);
 }
 
@@ -204,7 +206,10 @@ async function sendMessage(textToSend = null) {
         
         const data = await response.json();
         removeTypingIndicator();
-        
+        if (data.blocked) {
+            applyBlockedState({ blockedMessage: data.response });
+            return;
+        }
         if (data.response) {
             appendMessage('bot', data.response, data.options, data.isIdentified, data.extraButtons);
         } else {
@@ -347,6 +352,10 @@ async function initChat() {
         });
         const data = await chatRes.json();
         removeTypingIndicator();
+        if (data.blocked) {
+            applyBlockedState({ blockedMessage: data.response });
+            return;
+        }
         if (data.response) {
             appendMessage('bot', data.response, data.options, data.isIdentified, data.extraButtons);
         }

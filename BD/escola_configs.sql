@@ -24,15 +24,32 @@ SET time_zone = "+00:00";
 -- --------------------------------------------------------
 
 --
+-- Estrutura para tabela `franquias`
+--
+
+CREATE TABLE IF NOT EXISTS `franquias` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `nome` varchar(150) DEFAULT NULL,
+  `dia_vencimento` int(11) DEFAULT NULL,
+  `escola_principal_id` int(11) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `fk_franquias_escola_principal` (`escola_principal_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- --------------------------------------------------------
+
+--
 -- Estrutura para tabela `escola_configs`
 --
 
-CREATE TABLE `escola_configs` (
+CREATE TABLE IF NOT EXISTS `escola_configs` (
   `id_atendimento` int(11) NOT NULL,
   `hash` varchar(64) NOT NULL,
   `cnpj` varchar(20) NOT NULL,
   `nome_fantasia` varchar(150) NOT NULL,
   `status` varchar(20) DEFAULT 'ativo',
+  `franquia_id` int(11) DEFAULT NULL,
   `host` varchar(100) DEFAULT '127.0.0.1',
   `port` int(11) DEFAULT 3050,
   `database_path` varchar(300) NOT NULL,
@@ -44,6 +61,7 @@ CREATE TABLE `escola_configs` (
   `ia_model` varchar(100) DEFAULT NULL,
   `whatsapp_config` text DEFAULT NULL,
   `api_keys` text DEFAULT NULL,
+  `api_token` varchar(255) DEFAULT NULL,
   `logo` varchar(255) DEFAULT NULL,
   `colors` varchar(100) DEFAULT NULL,
   `domain` varchar(255) DEFAULT NULL,
@@ -61,13 +79,44 @@ CREATE TABLE `escola_configs` (
   `show_conteudo` tinyint(1) DEFAULT 1,
   `show_validador` tinyint(1) DEFAULT 1,
   `show_interessados` tinyint(1) DEFAULT 1,
+  `show_todas_parcelas` tinyint(1) DEFAULT 1,
   `atendimento_numero` varchar(50) DEFAULT '',
   `widget_position` varchar(20) DEFAULT 'right',
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   `widget_text` varchar(20) DEFAULT 'Posso ajudar?',
   `numero_lancamento` varchar(8) DEFAULT NULL,
-  `vencimento` date DEFAULT NULL
+  `vencimento` date DEFAULT NULL,
+  PRIMARY KEY (`id_atendimento`),
+  UNIQUE KEY `hash` (`hash`),
+  KEY `fk_escola_configs_franquia` (`franquia_id`),
+  CONSTRAINT `fk_escola_configs_franquia` FOREIGN KEY (`franquia_id`) REFERENCES `franquias` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Estrutura para tabela `franquia_escolas`
+--
+
+CREATE TABLE IF NOT EXISTS `franquia_escolas` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `franquia_id` int(11) DEFAULT NULL,
+  `escola_principal_id` int(11) NOT NULL,
+  `id_atendimento_vinculado` int(11) DEFAULT NULL,
+  `codigo_empresa` int(11) DEFAULT NULL,
+  `cnpj` varchar(20) DEFAULT NULL,
+  `nome_fantasia` varchar(150) NOT NULL,
+  `api_token` varchar(255) NOT NULL,
+  `cadastro_interessados_link` varchar(255) DEFAULT NULL,
+  `atendimento_numero` varchar(50) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_principal_token` (`escola_principal_id`,`api_token`),
+  KEY `fk_fe_franquia` (`franquia_id`),
+  CONSTRAINT `fk_fe_franquia` FOREIGN KEY (`franquia_id`) REFERENCES `franquias` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_fe_principal` FOREIGN KEY (`escola_principal_id`) REFERENCES `escola_configs` (`id_atendimento`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 --
@@ -79,15 +128,11 @@ INSERT INTO `escola_configs` (`id_atendimento`, `hash`, `cnpj`, `nome_fantasia`,
 (34380, 'a73e2ec541aeb85540994549b4dbb4ee097fd6e5093e1d452fdc4e1dd4690775', '83.238.411/0001-47', 'LUIGI CURSOS', 'ativo', '200.150.196.107', 3050, '26bbf07322b9553c577a424b381b3fcd:ef70a6a108afd3d7ee7f2ab440fe56f8', 'SYSDBA', '2127d96534f627825347be4d5d30838e:89e25e8631b44d7edba8782ac70fc366', 'UTF8', 'America/Sao_Paulo', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'https://portal.dksoft.com.br/', '', '', 'indigo', '🤖', 1, 1, 1, 1, 1, 1, 1, '', 'right', '2026-07-06 15:10:22', '2026-07-06 15:10:22', 'Posso ajudar?');
 
 --
--- Índices para tabelas despejadas
+-- Restrições para tabelas despejadas
 --
 
---
--- Índices de tabela `escola_configs`
---
-ALTER TABLE `escola_configs`
-  ADD PRIMARY KEY (`id_atendimento`),
-  ADD UNIQUE KEY `hash` (`hash`);
+ALTER TABLE `franquias`
+  ADD CONSTRAINT `fk_franquias_escola_principal` FOREIGN KEY (`escola_principal_id`) REFERENCES `escola_configs` (`id_atendimento`) ON DELETE CASCADE;
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;

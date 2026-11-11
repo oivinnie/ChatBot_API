@@ -1,5 +1,6 @@
 const mysql = require('mysql2/promise');
 require('dotenv').config();
+const { encryptId_portal_aluno, decryptId_portal_aluno } = require('./Components/crypto');
 
 async function main() {
     const connection = await mysql.createConnection({
@@ -17,8 +18,9 @@ async function main() {
         await connection.execute(`
             CREATE TABLE IF NOT EXISTS franquias (
                 id INT AUTO_INCREMENT PRIMARY KEY,
-                nome VARCHAR(150) NOT NULL,
+                nome VARCHAR(150) DEFAULT NULL,
                 dia_vencimento INT DEFAULT NULL,
+                escola_principal_id INT DEFAULT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
         `);
@@ -27,10 +29,34 @@ async function main() {
         console.log('Checking columns of table franquias...');
         const [franquiaCols] = await connection.execute('SHOW COLUMNS FROM franquias');
         const franquiaColNames = franquiaCols.map(c => c.Field);
+
+        const nomeCol = franquiaCols.find(c => c.Field === 'nome');
+        if (nomeCol && nomeCol.Null === 'NO') {
+            console.log('Allowing NULL for franquias.nome...');
+            await connection.execute('ALTER TABLE franquias MODIFY COLUMN nome VARCHAR(150) DEFAULT NULL');
+        }
+
         if (!franquiaColNames.includes('dia_vencimento')) {
             console.log('Adding column dia_vencimento to franquias...');
             await connection.execute('ALTER TABLE franquias ADD COLUMN dia_vencimento INT DEFAULT NULL AFTER nome');
             console.log('Column dia_vencimento added to franquias successfully.');
+        }
+
+        if (!franquiaColNames.includes('escola_principal_id')) {
+            console.log('Adding column escola_principal_id to franquias...');
+            await connection.execute('ALTER TABLE franquias ADD COLUMN escola_principal_id INT DEFAULT NULL AFTER dia_vencimento');
+            try {
+                await connection.execute('ALTER TABLE franquias ADD CONSTRAINT fk_franquias_escola_principal FOREIGN KEY (escola_principal_id) REFERENCES escola_configs (id_atendimento) ON DELETE CASCADE');
+            } catch (fkErr) {
+                console.error('Error adding fk_franquias_escola_principal:', fkErr.message);
+            }
+            console.log('Column escola_principal_id added to franquias successfully.');
+        }
+
+        if (!franquiaColNames.includes('created_at')) {
+            console.log('Adding column created_at to franquias...');
+            await connection.execute('ALTER TABLE franquias ADD COLUMN created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP');
+            console.log('Column created_at added to franquias successfully.');
         }
 
         console.log('Checking columns of escola_configs...');
@@ -67,6 +93,130 @@ async function main() {
             console.log('Column vencimento added successfully.');
         } else {
             console.log('Column vencimento already exists.');
+        }
+
+        if (!columnNames.includes('api_token')) {
+            console.log('Adding column api_token...');
+            await connection.execute('ALTER TABLE escola_configs ADD COLUMN api_token VARCHAR(255) DEFAULT NULL');
+            console.log('Column api_token added successfully.');
+        } else {
+            console.log('Column api_token already exists.');
+        }
+
+        if (!columnNames.includes('show_todas_parcelas')) {
+            console.log('Adding column show_todas_parcelas...');
+            await connection.execute('ALTER TABLE escola_configs ADD COLUMN show_todas_parcelas TINYINT(1) DEFAULT 1');
+            console.log('Column show_todas_parcelas added successfully.');
+        } else {
+            console.log('Column show_todas_parcelas already exists.');
+        }
+
+        console.log('Checking if table franquia_escolas exists...');
+        await connection.execute(`
+            CREATE TABLE IF NOT EXISTS franquia_escolas (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                franquia_id INT DEFAULT NULL,
+                escola_principal_id INT NOT NULL,
+                id_atendimento_vinculado INT DEFAULT NULL,
+                codigo_empresa INT DEFAULT NULL,
+                cnpj VARCHAR(20) DEFAULT NULL,
+                nome_fantasia VARCHAR(150) NOT NULL,
+                api_token VARCHAR(255) NOT NULL,
+                cadastro_interessados_link VARCHAR(255) DEFAULT NULL,
+                atendimento_numero VARCHAR(50) DEFAULT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY uq_principal_token (escola_principal_id, api_token),
+                CONSTRAINT fk_fe_franquia FOREIGN KEY (franquia_id) REFERENCES franquias (id) ON DELETE SET NULL,
+                CONSTRAINT fk_fe_principal FOREIGN KEY (escola_principal_id) REFERENCES escola_configs (id_atendimento) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+        `);
+        console.log('Table franquia_escolas checked/created successfully.');
+
+        console.log('Migrating existing escola_configs tokens to franquia_escolas...');
+        const [existingConfigs] = await connection.execute(
+            'SELECT id_atendimento, franquia_id, cnpj, nome_fantasia, api_token, api_keys, cadastro_interessados_link, atendimento_numero FROM escola_configs'
+        );
+        for (const cfg of existingConfigs) {
+            const token = (cfg.api_token || cfg.api_keys || '').toString().trim();
+            if (!token) continue;
+            const defaultLink = `https://appdksoft.com.br/leads/?i=${encryptId_portal_aluno(cfg.id_atendimento)}`;
+            const cadastroLink = (cfg.cadastro_interessados_link || '').toString().trim() || defaultLink;
+            const atendNum = (cfg.atendimento_numero || '').toString().trim() || null;
+            await connection.execute(`
+                INSERT IGNORE INTO franquia_escolas (
+                    franquia_id, escola_principal_id, id_atendimento_vinculado,
+                    codigo_empresa, cnpj, nome_fantasia, api_token, cadastro_interessados_link, atendimento_numero
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `, [
+                cfg.franquia_id || null,
+                cfg.id_atendimento,
+                cfg.id_atendimento,
+                cfg.id_atendimento,
+                cfg.cnpj || null,
+                cfg.nome_fantasia || `Escola ${cfg.id_atendimento}`,
+                token,
+                cadastroLink,
+                atendNum
+            ]);
+        }
+
+        console.log('Checking franquia_escolas for unlinked codigo_empresa...');
+        const [unlinkedRows] = await connection.execute(
+            'SELECT id, escola_principal_id, codigo_empresa, cnpj, cadastro_interessados_link FROM franquia_escolas WHERE id_atendimento_vinculado IS NULL AND codigo_empresa IS NOT NULL'
+        );
+        if (unlinkedRows.length > 0) {
+            let dkConn = null;
+            try {
+                dkConn = await mysql.createConnection({
+                    host: process.env.DKSOFT_DB_HOST || 'mysql30-farm1.kinghost.net',
+                    user: process.env.DKSOFT_DB_USER || 'dksoft19',
+                    password: process.env.DKSOFT_DB_PASSWORD || 'escola',
+                    database: process.env.DKSOFT_DB_NAME || 'dksoft19',
+                    connectTimeout: 4000
+                });
+            } catch (dkErr) {
+                console.warn('Could not connect to dksoft19 for backfill (skipping remote lookup):', dkErr.message);
+            }
+
+            for (const row of unlinkedRows) {
+                let resolvedId = null;
+                let resolvedCnpj = row.cnpj || null;
+
+                const [localMatch] = await connection.execute(
+                    'SELECT id_atendimento, cnpj FROM escola_configs WHERE id_atendimento = ? LIMIT 1',
+                    [row.codigo_empresa]
+                );
+                if (localMatch.length > 0) {
+                    resolvedId = localMatch[0].id_atendimento;
+                    resolvedCnpj = resolvedCnpj || localMatch[0].cnpj;
+                } else if (dkConn) {
+                    const [dkMatch] = await dkConn.execute(
+                        'SELECT id_cliente, cnpj FROM TCLIENTES WHERE id_cliente = ? LIMIT 1',
+                        [row.codigo_empresa]
+                    );
+                    if (dkMatch.length > 0) {
+                        resolvedId = dkMatch[0].id_cliente;
+                        resolvedCnpj = resolvedCnpj || dkMatch[0].cnpj;
+                    }
+                }
+
+                if (resolvedId) {
+                    let nextLink = row.cadastro_interessados_link;
+                    if (nextLink && nextLink.includes('appdksoft.com.br/leads/?i=')) {
+                        const iParam = nextLink.split('?i=')[1] || '';
+                        const decId = decryptId_portal_aluno(iParam);
+                        if (decId && parseInt(decId) === row.escola_principal_id && resolvedId !== row.escola_principal_id) {
+                            nextLink = `https://appdksoft.com.br/leads/?i=${encryptId_portal_aluno(resolvedId)}`;
+                        }
+                    }
+                    await connection.execute(
+                        'UPDATE franquia_escolas SET id_atendimento_vinculado = ?, cnpj = COALESCE(cnpj, ?), cadastro_interessados_link = ? WHERE id = ?',
+                        [resolvedId, resolvedCnpj, nextLink, row.id]
+                    );
+                }
+            }
+            if (dkConn) await dkConn.end();
         }
 
         console.log('Database migration completed.');

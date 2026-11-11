@@ -58,18 +58,23 @@ const dkappInactiveWarning = document.getElementById('dkappInactiveWarning');
 
 // DOM Elements - Config Section
 const configSection = document.getElementById('configSection');
+const addSchoolBtn = document.getElementById('addSchoolBtn');
+const schoolsCountBadge = document.getElementById('schoolsCountBadge');
+const franchiseModeBadge = document.getElementById('franchiseModeBadge');
+const franchiseNameGroup = document.getElementById('franchiseNameGroup');
+const franchiseNameInput = document.getElementById('franchiseName');
+const schoolsToolbar = document.getElementById('schoolsToolbar');
+const schoolSearchInput = document.getElementById('schoolSearchInput');
+const schoolsFilterCount = document.getElementById('schoolsFilterCount');
+const schoolsListEl = document.getElementById('schoolsList');
+
 const botEmoji = document.getElementById('botEmoji');
 const portalAlunoLink = document.getElementById('portalAlunoLink');
-const atendimentoNumero = document.getElementById('atendimentoNumero');
-const cadastroInteressadosLink = document.getElementById('cadastroInteressadosLink');
 const validadorCertificadoLink = document.getElementById('validadorCertificadoLink');
 const themeSelect = document.getElementById('themeSelect');
 
 const showFinanceiro = document.getElementById('showFinanceiro');
-const showHorarios = document.getElementById('showHorarios');
 const showBoletim = document.getElementById('showBoletim');
-const showPlataforma = document.getElementById('showPlataforma');
-const showConteudo = document.getElementById('showConteudo');
 const showValidador = document.getElementById('showValidador');
 const showInteressados = document.getElementById('showInteressados');
 const showTodasParcelas = document.getElementById('showTodasParcelas');
@@ -77,14 +82,91 @@ const showTodasParcelas = document.getElementById('showTodasParcelas');
 const widgetPosition = document.getElementById('widgetPosition');
 const widgetText = document.getElementById('widgetText');
 const widgetTestLink = document.getElementById('widgetTestLink');
+const widgetPreviewStage = document.getElementById('widgetPreviewStage');
+const widgetPreviewBubble = document.getElementById('widgetPreviewBubble');
+const widgetPreviewLauncher = document.getElementById('widgetPreviewLauncher');
 
-const testBtn = document.getElementById('testBtn');
 const saveBtn = document.getElementById('saveBtn');
+const unsavedChangesBadge = document.getElementById('unsavedChangesBadge');
+
+// DOM Elements - Add School Modal
+const addSchoolModal = document.getElementById('addSchoolModal');
+const addSchoolForm = document.getElementById('addSchoolForm');
+const newSchoolToken = document.getElementById('newSchoolToken');
+const newSchoolWhatsapp = document.getElementById('newSchoolWhatsapp');
+const newSchoolCadastroLink = document.getElementById('newSchoolCadastroLink');
+const addSchoolError = document.getElementById('addSchoolError');
+const cancelAddSchoolBtn = document.getElementById('cancelAddSchoolBtn');
+const closeAddSchoolModalX = document.getElementById('closeAddSchoolModalX');
+const confirmAddSchoolBtn = document.getElementById('confirmAddSchoolBtn');
+
+// Estado em memória das escolas gerenciadas
+let schoolsData = [];
+let primarySchoolInfo = { id_atendimento: '', nome_fantasia: '' };
+const expandedLinkIds = new Set();
+const schoolHealthState = new Map();
+let schoolFilterQuery = '';
+
+function escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function suggestTwoWords(schools) {
+    if (!Array.isArray(schools) || schools.length === 0) return '';
+    const first = schools.find(s => s && s.nome_fantasia && s.nome_fantasia.trim());
+    if (!first) return '';
+    return first.nome_fantasia.trim().split(/\s+/).slice(0, 2).join(' ');
+}
+
+function maskToken(token) {
+    const clean = (token || '').toString().trim();
+    if (!clean) return 'Não informado';
+    if (clean.length <= 8) return '••••' + clean.slice(-4);
+    return `${clean.slice(0, 4)}••••${clean.slice(-4)}`;
+}
+
+function isAutoDksoftLink(url) {
+    const clean = (url || '').toString().trim();
+    return !clean || clean.startsWith('https://appdksoft.com.br/leads/');
+}
+
+function markDirty(isDirty = true) {
+    if (!unsavedChangesBadge) return;
+    if (isDirty) {
+        unsavedChangesBadge.classList.add('visible');
+    } else {
+        unsavedChangesBadge.classList.remove('visible');
+    }
+}
+
+function updateWidgetPreview() {
+    if (widgetPreviewBubble && widgetText) {
+        const txt = widgetText.value.trim() || 'Posso ajudar?';
+        widgetPreviewBubble.textContent = txt;
+    }
+    if (widgetPreviewLauncher && botEmoji) {
+        widgetPreviewLauncher.textContent = botEmoji.value || '🤖';
+    }
+    if (widgetPreviewStage && widgetPosition) {
+        if (widgetPosition.value === 'left') {
+            widgetPreviewStage.classList.add('pos-left');
+        } else {
+            widgetPreviewStage.classList.remove('pos-left');
+        }
+    }
+}
 
 // Controla o fluxo de exibição das telas
 function setupPageFlow() {
     if (hash) {
         localStorage.setItem('school_hash', hash);
+        document.body.classList.add('admin-panel-active');
         loginSection.style.display = 'none';
         configSection.style.display = 'flex';
         loadConfig();
@@ -92,6 +174,7 @@ function setupPageFlow() {
         // Polling do WhatsApp a cada 3 segundos
         setInterval(checkWhatsAppStatus, 3000);
     } else {
+        document.body.classList.remove('admin-panel-active');
         loginSection.style.display = 'flex';
         configSection.style.display = 'none';
         applyTheme('indigo'); // Tema padrão para login
@@ -106,14 +189,18 @@ function logoutSchool() {
 // Habilita ou desabilita campos de configuração
 function disableConfigFields(disabled) {
     const fields = [
-        atendimentoNumero, cadastroInteressadosLink, validadorCertificadoLink,
+        addSchoolBtn, franchiseNameInput, schoolSearchInput,
+        validadorCertificadoLink,
         themeSelect, botEmoji, showFinanceiro,
-        showHorarios, showBoletim, showPlataforma, showConteudo,
-        showValidador, showInteressados, showTodasParcelas, widgetPosition, widgetText, testBtn, saveBtn,
+        showBoletim,
+        showValidador, showInteressados, showTodasParcelas, widgetPosition, widgetText, saveBtn,
         document.getElementById('waRefreshBtn'), document.getElementById('waDisconnectBtn')
     ];
     fields.forEach(field => {
         if (field) field.disabled = disabled;
+    });
+    document.querySelectorAll('.school-cadastro-input, .school-whatsapp-input, .btn-remove-school, .btn-test-school-token').forEach(el => {
+        el.disabled = disabled;
     });
     if (portalAlunoLink) {
         portalAlunoLink.readOnly = true;
@@ -124,8 +211,9 @@ function disableConfigFields(disabled) {
 // Função para formatar máscara de telefone
 function formatPhone(value) {
     if (!value) return '';
-    const clean = value.replace(/\D/g, '');
-    
+    const clean = String(value).replace(/\D/g, '');
+    if (!clean) return '';
+
     if (clean.startsWith('55') && clean.length > 2) {
         const ddi = '55';
         const rest = clean.substring(2);
@@ -160,6 +248,335 @@ function formatDate(dateStr) {
     return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
+function updateHeaderTitle() {
+    const headerTitle = document.getElementById('adminTitleHeader');
+    if (!headerTitle) return;
+
+    if (schoolsData.length >= 2) {
+        const fName = (franchiseNameInput && franchiseNameInput.value.trim()) || suggestTwoWords(schoolsData);
+        headerTitle.textContent = fName
+            ? `Painel de Configuração do DKChatBot - Franquia ${fName}`
+            : 'Painel de Configuração do DKChatBot';
+    } else if (schoolsData.length === 1) {
+        const unitName = schoolsData[0].nome_fantasia || primarySchoolInfo.nome_fantasia;
+        if (primarySchoolInfo.id_atendimento && unitName) {
+            headerTitle.textContent = `Painel de Configuração do DKChatBot - Escola ${primarySchoolInfo.id_atendimento} (${unitName})`;
+        } else if (unitName) {
+            headerTitle.textContent = `Painel de Configuração do DKChatBot - ${unitName}`;
+        }
+    } else if (primarySchoolInfo.id_atendimento && primarySchoolInfo.nome_fantasia) {
+        headerTitle.textContent = `Painel de Configuração do DKChatBot - Escola ${primarySchoolInfo.id_atendimento} (${primarySchoolInfo.nome_fantasia})`;
+    }
+}
+
+function renderSchoolsSection(options = {}) {
+    if (schoolsCountBadge) {
+        schoolsCountBadge.textContent = String(schoolsData.length);
+    }
+
+    if (franchiseModeBadge) {
+        franchiseModeBadge.style.display = schoolsData.length >= 2 ? 'inline-flex' : 'none';
+    }
+
+    if (schoolsToolbar) {
+        schoolsToolbar.style.display = schoolsData.length > 0 ? 'flex' : 'none';
+    }
+
+    // Exibe o campo Nome da Franquia apenas quando há 2 ou mais escolas
+    if (franchiseNameGroup && franchiseNameInput) {
+        if (schoolsData.length >= 2) {
+            franchiseNameGroup.style.display = 'flex';
+            const serverName = options.nome_franquia !== undefined ? options.nome_franquia : null;
+            const suggested = options.suggested_nome_franquia || suggestTwoWords(schoolsData);
+            if (!franchiseNameInput.value.trim()) {
+                franchiseNameInput.value = (serverName && serverName.trim()) || suggested;
+            }
+        } else {
+            franchiseNameGroup.style.display = 'none';
+            franchiseNameInput.value = '';
+        }
+    }
+
+    renderSchoolsListOnly();
+    updateHeaderTitle();
+}
+
+function applySchoolHealthToCard(card, health) {
+    if (!card) return;
+    const state = health || { status: 'unknown', message: 'Conexão ainda não verificada' };
+    const badge = card.querySelector('.school-health-badge');
+    const testBtn = card.querySelector('.btn-test-school-token');
+
+    card.classList.toggle('school-card-invalid', state.status === 'invalid');
+
+    if (badge) {
+        badge.classList.remove('checking', 'valid', 'invalid');
+        if (state.status === 'checking') {
+            badge.classList.add('checking');
+            badge.textContent = '⏳ Testando...';
+        } else if (state.status === 'valid') {
+            badge.classList.add('valid');
+            badge.textContent = '🟢 Token válido';
+        } else if (state.status === 'invalid') {
+            badge.classList.add('invalid');
+            badge.textContent = state.healthStatus === 'missing_permissions' ? '⚠️ Sem permissão' : '⚪ Token inválido';
+        } else {
+            badge.textContent = '⚪ Não verificado';
+        }
+        badge.title = state.message || '';
+    }
+
+    if (testBtn) {
+        testBtn.disabled = state.status === 'checking';
+        testBtn.textContent = state.status === 'checking' ? '⏳ Testando...' : '🔌 Testar Token';
+    }
+}
+
+function updateSchoolCardHealthDom(schoolId) {
+    if (!schoolsListEl) return;
+    const card = schoolsListEl.querySelector(`.school-item-card[data-school-id="${String(schoolId)}"]`);
+    if (!card) return;
+    applySchoolHealthToCard(card, schoolHealthState.get(String(schoolId)));
+}
+
+async function testSingleSchoolToken(schoolId) {
+    if (!hash) return;
+    const key = String(schoolId);
+    schoolHealthState.set(key, { status: 'checking', message: 'Testando conexão e token...' });
+    updateSchoolCardHealthDom(key);
+
+    try {
+        const res = await fetch(`/api/config/escolas/${encodeURIComponent(key)}/test`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ hash })
+        });
+        const data = await res.json();
+        const isValid = Boolean(res.ok && data.valid);
+        schoolHealthState.set(key, {
+            status: isValid ? 'valid' : 'invalid',
+            healthStatus: data.status || '',
+            message: data.message || data.error || (isValid ? 'Conexão e token válidos.' : 'Token inválido ou escola sem conexão.')
+        });
+    } catch (err) {
+        schoolHealthState.set(key, {
+            status: 'invalid',
+            message: 'Erro de comunicação ao testar o token.'
+        });
+    }
+    updateSchoolCardHealthDom(key);
+}
+
+async function checkAllSchoolsHealth() {
+    if (!hash || schoolsData.length === 0) return;
+
+    schoolsData.forEach(s => {
+        const key = String(s.id);
+        schoolHealthState.set(key, { status: 'checking', message: 'Verificando conexão...' });
+        updateSchoolCardHealthDom(key);
+    });
+
+    try {
+        const res = await fetch(`/api/config/escolas/health?i=${encodeURIComponent(hash)}`);
+        const data = await res.json();
+        if (!res.ok || !data.success || !data.results) {
+            throw new Error((data && data.error) || 'Falha ao verificar conexões.');
+        }
+
+        schoolsData.forEach(s => {
+            const key = String(s.id);
+            const itemRes = data.results[key];
+            if (!itemRes) return;
+            schoolHealthState.set(key, {
+                status: itemRes.valid ? 'valid' : 'invalid',
+                healthStatus: itemRes.status || '',
+                message: itemRes.message || (itemRes.valid ? 'Conexão e token válidos.' : 'Token inválido ou sem conexão.')
+            });
+            updateSchoolCardHealthDom(key);
+        });
+    } catch (err) {
+        schoolsData.forEach(s => {
+            const key = String(s.id);
+            schoolHealthState.set(key, {
+                status: 'invalid',
+                message: err.message || 'Erro ao verificar saúde da API.'
+            });
+            updateSchoolCardHealthDom(key);
+        });
+    }
+}
+
+function renderSchoolsListOnly() {
+    if (!schoolsListEl) return;
+    schoolsListEl.innerHTML = '';
+
+    const normalizedFilter = (schoolFilterQuery || '').trim().toLowerCase();
+    const indexedSchools = schoolsData.map((school, idx) => ({ school, orderIndex: idx + 1 }));
+    const filteredSchools = !normalizedFilter
+        ? indexedSchools
+        : indexedSchools.filter(({ school }) => {
+            const unitId = String(school.id_atendimento_vinculado || school.codigo_empresa || '').toLowerCase();
+            const unitName = String(school.nome_fantasia || '').toLowerCase();
+            const tokenStr = String(school.api_token || '').toLowerCase();
+            return unitId.includes(normalizedFilter) || unitName.includes(normalizedFilter) || tokenStr.includes(normalizedFilter);
+        });
+
+    if (schoolsFilterCount) {
+        schoolsFilterCount.textContent = `${filteredSchools.length} de ${schoolsData.length} unidade(s)`;
+    }
+
+    if (schoolsData.length === 0) {
+        schoolsListEl.innerHTML = `
+            <div class="schools-empty-state">
+                Nenhuma escola adicionada ainda.<br>
+                Clique em <strong>+ Escola</strong> acima e cole o Token da API DKSOFT para começar.
+            </div>
+        `;
+        return;
+    }
+
+    if (filteredSchools.length === 0) {
+        schoolsListEl.innerHTML = `
+            <div class="schools-empty-state">
+                Nenhuma escola encontrada para "<strong>${escapeHtml(schoolFilterQuery)}</strong>".
+            </div>
+        `;
+        return;
+    }
+
+    filteredSchools.forEach(({ school, orderIndex }) => {
+        const card = document.createElement('div');
+        card.className = 'school-item-card';
+        card.dataset.schoolId = String(school.id);
+
+        const cadastroInputId = `schoolCadastro_${school.id}`;
+        const whatsappInputId = `schoolWhatsapp_${school.id}`;
+        const isAutoLink = isAutoDksoftLink(school.cadastro_interessados_link);
+        const isExpanded = expandedLinkIds.has(String(school.id));
+        const unitId = String(school.id_atendimento_vinculado || school.codigo_empresa || '').trim();
+        const rawName = school.nome_fantasia || 'Escola';
+        const displayTitle = unitId ? `${unitId} - ${rawName}` : rawName;
+
+        card.innerHTML = `
+            <div class="school-row-identity">
+                <div class="school-identity-main">
+                    <span class="school-order-badge">${orderIndex}º</span>
+                    <div class="school-item-title-wrap">
+                        <span class="school-item-name">🏢 ${escapeHtml(displayTitle)}</span>
+                        <span class="school-token-pill" title="Token validado na API DKSOFT">🔑 ${escapeHtml(maskToken(school.api_token))}</span>
+                    </div>
+                </div>
+                <div class="school-identity-health">
+                    <span class="school-health-badge">⚪ Não verificado</span>
+                    <button type="button" class="btn-test-school-token" title="Testar conexão e validade do token desta escola">🔌 Testar Token</button>
+                </div>
+            </div>
+            <div class="school-item-fields">
+                <div class="school-sub-field">
+                    <label for="${whatsappInputId}">WhatsApp de Atendimento (Opcional)</label>
+                    <input type="text" id="${whatsappInputId}" class="school-whatsapp-input" placeholder="Ex: (11) 99999-9999">
+                </div>
+                <div class="school-sub-field">
+                    <label>Link de Cadastro de Interessados</label>
+                    <div class="school-link-summary">
+                        <span class="school-link-badge ${isAutoLink ? '' : 'custom'}">${isAutoLink ? '✅ Automático DKSoft' : '🔗 Link personalizado'}</span>
+                        <div class="school-link-actions">
+                            <button type="button" class="btn-copy-small btn-toggle-link-edit">${isExpanded ? 'Fechar' : '✏️ Alterar'}</button>
+                            <button type="button" class="btn-copy-small" onclick="copyInputText('${cadastroInputId}', this)">📋 Copiar</button>
+                        </div>
+                    </div>
+                    <div class="school-cadastro-editor ${isExpanded ? 'open' : ''}">
+                        <input type="text" id="${cadastroInputId}" class="school-cadastro-input" placeholder="Automático do DKSoft se vazio">
+                        <small style="font-size: 11px; color: var(--text-secondary);">Deixe em branco e salve para restaurar o link padrão do DKSoft.</small>
+                    </div>
+                </div>
+            </div>
+            <div class="school-row-actions">
+                <button type="button" class="btn-remove-school" title="Excluir escola da lista">🗑️ Excluir</button>
+            </div>
+        `;
+
+        const cadastroInput = card.querySelector('.school-cadastro-input');
+        const whatsappInput = card.querySelector('.school-whatsapp-input');
+        const removeBtn = card.querySelector('.btn-remove-school');
+        const testTokenBtn = card.querySelector('.btn-test-school-token');
+        const toggleLinkBtn = card.querySelector('.btn-toggle-link-edit');
+        const linkEditor = card.querySelector('.school-cadastro-editor');
+        const linkBadge = card.querySelector('.school-link-badge');
+
+        cadastroInput.value = school.cadastro_interessados_link || '';
+        whatsappInput.value = formatPhone(school.atendimento_numero || '');
+
+        testTokenBtn.addEventListener('click', () => {
+            testSingleSchoolToken(school.id);
+        });
+
+        toggleLinkBtn.addEventListener('click', () => {
+            const nowOpen = linkEditor.classList.toggle('open');
+            if (nowOpen) {
+                expandedLinkIds.add(String(school.id));
+                toggleLinkBtn.textContent = 'Fechar';
+                cadastroInput.focus();
+            } else {
+                expandedLinkIds.delete(String(school.id));
+                toggleLinkBtn.textContent = '✏️ Alterar';
+            }
+        });
+
+        cadastroInput.addEventListener('input', (e) => {
+            school.cadastro_interessados_link = e.target.value;
+            const auto = isAutoDksoftLink(e.target.value);
+            linkBadge.textContent = auto ? '✅ Automático DKSoft' : '🔗 Link personalizado';
+            linkBadge.classList.toggle('custom', !auto);
+            markDirty(true);
+        });
+
+        whatsappInput.addEventListener('input', (e) => {
+            const start = e.target.selectionStart;
+            const originalLen = e.target.value.length;
+            const formatted = formatPhone(e.target.value);
+            e.target.value = formatted;
+            const newLen = formatted.length;
+            if (typeof start === 'number') {
+                const nextPos = Math.max(0, start + (newLen - originalLen));
+                e.target.selectionStart = e.target.selectionEnd = nextPos;
+            }
+            school.atendimento_numero = formatted.replace(/\D/g, '');
+            markDirty(true);
+        });
+
+        removeBtn.addEventListener('click', () => {
+            confirmRemoveSchool(school.id, displayTitle);
+        });
+
+        applySchoolHealthToCard(card, schoolHealthState.get(String(school.id)));
+        schoolsListEl.appendChild(card);
+    });
+}
+
+// Preserva edições não salvas em memória quando a lista de escolas é recarregada após + Escola ou Excluir
+function mergeServerSchoolsPreservingEdits(serverSchools) {
+    const localEdits = new Map();
+    schoolsData.forEach(s => {
+        localEdits.set(String(s.id), {
+            cadastro_interessados_link: s.cadastro_interessados_link,
+            atendimento_numero: s.atendimento_numero
+        });
+    });
+
+    schoolsData = (Array.isArray(serverSchools) ? serverSchools : []).map(s => {
+        const edited = localEdits.get(String(s.id));
+        if (edited) {
+            return {
+                ...s,
+                cadastro_interessados_link: edited.cadastro_interessados_link,
+                atendimento_numero: edited.atendimento_numero
+            };
+        }
+        return { ...s };
+    });
+}
+
 // Carrega as configuracoes atuais do servidor
 async function loadConfig() {
     if (!hash) return;
@@ -174,6 +591,7 @@ async function loadConfig() {
         if (response.status === 403) {
             const data = await response.json();
             if (data.error === 'PAYMENT_BLOCKED') {
+                document.body.classList.remove('admin-panel-active');
                 configSection.style.display = 'none';
                 loginSection.style.display = 'flex';
                 applyTheme('indigo');
@@ -196,22 +614,33 @@ async function loadConfig() {
                 overduePaymentBanner.style.display = 'none';
             }
         }
-        
+
+        primarySchoolInfo = {
+            id_atendimento: config.id_atendimento || '',
+            nome_fantasia: config.nome_fantasia || ''
+        };
+
+        schoolsData = Array.isArray(config.schools) ? config.schools.map(s => ({ ...s })) : [];
+        schoolFilterQuery = '';
+        if (schoolSearchInput) schoolSearchInput.value = '';
+        if (franchiseNameInput) {
+            franchiseNameInput.value = config.nome_franquia || '';
+        }
+        renderSchoolsSection({
+            nome_franquia: config.nome_franquia,
+            suggested_nome_franquia: config.suggested_nome_franquia
+        });
+
         if (portalAlunoLink) {
             portalAlunoLink.value = config.portal_aluno_link || '';
             portalAlunoLink.readOnly = true;
         }
-        if (atendimentoNumero) atendimentoNumero.value = formatPhone(config.atendimento_numero || '');
-        if (cadastroInteressadosLink) cadastroInteressadosLink.value = config.cadastro_interessados_link || '';
         if (validadorCertificadoLink) validadorCertificadoLink.value = config.validador_certificado_link || 'https://suportedksoft.com.br/certificado/';
         if (themeSelect) themeSelect.value = config.theme || 'indigo';
         if (botEmoji) botEmoji.value = config.emoji || '🤖';
         
         if (showFinanceiro) showFinanceiro.checked = config.show_financeiro !== false;
-        if (showHorarios) showHorarios.checked = config.show_horarios !== false;
         if (showBoletim) showBoletim.checked = config.show_boletim !== false;
-        if (showPlataforma) showPlataforma.checked = config.show_plataforma !== false;
-        if (showConteudo) showConteudo.checked = config.show_conteudo !== false;
         if (showValidador) showValidador.checked = config.show_validador !== false;
         if (showInteressados) showInteressados.checked = config.show_interessados !== false;
         if (showTodasParcelas) showTodasParcelas.checked = config.show_todas_parcelas !== false;
@@ -220,11 +649,17 @@ async function loadConfig() {
         if (widgetText) widgetText.value = config.widget_text || 'Posso ajudar?';
 
         if (themeSelect) applyTheme(themeSelect.value);
+        updateWidgetPreview();
+        markDirty(false);
 
-        // Atualiza a visualização do widget test
+        // Atualiza a visualização do chat em nova aba (equivalente ao antigo Voltar ao Chat)
         if (widgetTestLink) {
-            widgetTestLink.href = `/widget-test.html?i=${hash}`;
+            const searchQuery = window.location.search || `?i=${encodeURIComponent(hash)}`;
+            widgetTestLink.href = `index.html${searchQuery}`;
         }
+
+        // Testa conexão e token de todas as escolas incluídas automaticamente ao abrir o painel
+        checkAllSchoolsHealth();
 
         // Atualizar instrução de incorporação com a chave da escola
         const embedBox = document.querySelector('.code-box-embed');
@@ -237,10 +672,9 @@ async function loadConfig() {
         try {
             const infoResponse = await fetch(`/api/info?i=${hash}`);
             const infoData = await infoResponse.json();
-            const headerTitle = document.getElementById('adminTitleHeader');
-            if (headerTitle && infoData.id_atendimento && infoData.nome_fantasia) {
-                headerTitle.textContent = `Painel de Configuração do DKChatBot - Escola ${infoData.id_atendimento} (${infoData.nome_fantasia})`;
-            }
+            if (infoData.id_atendimento) primarySchoolInfo.id_atendimento = infoData.id_atendimento;
+            if (infoData.nome_fantasia) primarySchoolInfo.nome_fantasia = infoData.nome_fantasia;
+            updateHeaderTitle();
         } catch (infoErr) {
             console.error('Erro ao carregar detalhes da empresa no cabeçalho:', infoErr);
         }
@@ -250,8 +684,157 @@ async function loadConfig() {
     }
 }
 
+// Modal Adicionar Escola
+function openAddSchoolModal() {
+    if (!addSchoolModal) return;
+    if (newSchoolToken) newSchoolToken.value = '';
+    if (newSchoolWhatsapp) newSchoolWhatsapp.value = '';
+    if (newSchoolCadastroLink) newSchoolCadastroLink.value = '';
+    if (addSchoolError) {
+        addSchoolError.style.display = 'none';
+        addSchoolError.textContent = '';
+    }
+    if (confirmAddSchoolBtn) {
+        confirmAddSchoolBtn.disabled = false;
+        confirmAddSchoolBtn.querySelector('span').textContent = '+ Adicionar Escola';
+    }
+
+    addSchoolModal.style.display = 'flex';
+    addSchoolModal.offsetHeight;
+    addSchoolModal.style.opacity = '1';
+    addSchoolModal.querySelector('.modal-content').style.transform = 'scale(1)';
+    if (newSchoolToken) setTimeout(() => newSchoolToken.focus(), 50);
+}
+
+function closeAddSchoolModal() {
+    if (!addSchoolModal) return;
+    addSchoolModal.style.opacity = '0';
+    addSchoolModal.querySelector('.modal-content').style.transform = 'scale(0.9)';
+    setTimeout(() => {
+        addSchoolModal.style.display = 'none';
+    }, 200);
+}
+
+async function handleAddSchool() {
+    if (!hash) return;
+    const tokenVal = newSchoolToken ? newSchoolToken.value.trim() : '';
+    const whatsappVal = newSchoolWhatsapp ? newSchoolWhatsapp.value.replace(/\D/g, '') : '';
+    const cadastroVal = newSchoolCadastroLink ? newSchoolCadastroLink.value.trim() : '';
+
+    if (addSchoolError) {
+        addSchoolError.style.display = 'none';
+        addSchoolError.textContent = '';
+    }
+
+    if (!tokenVal) {
+        if (addSchoolError) {
+            addSchoolError.textContent = 'Informe o Token da API DKSOFT para validar e adicionar a escola.';
+            addSchoolError.style.display = 'block';
+        }
+        return;
+    }
+
+    if (confirmAddSchoolBtn) {
+        confirmAddSchoolBtn.disabled = true;
+        confirmAddSchoolBtn.querySelector('span').textContent = 'Validando token e rotas...';
+    }
+
+    try {
+        const response = await fetch('/api/config/escolas', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                hash,
+                api_token: tokenVal,
+                atendimento_numero: whatsappVal,
+                cadastro_interessados_link: cadastroVal
+            })
+        });
+
+        const data = await response.json();
+
+        if (confirmAddSchoolBtn) {
+            confirmAddSchoolBtn.disabled = false;
+            confirmAddSchoolBtn.querySelector('span').textContent = '+ Adicionar Escola';
+        }
+
+        if (!response.ok || !data.success) {
+            if (addSchoolError) {
+                addSchoolError.textContent = data.error || 'Não foi possível validar o token informado.';
+                addSchoolError.style.display = 'block';
+            }
+            return;
+        }
+
+        const prevIds = new Set(schoolsData.map(s => String(s.id)));
+        mergeServerSchoolsPreservingEdits(data.schools);
+        schoolsData.forEach(s => {
+            if (!prevIds.has(String(s.id))) {
+                schoolHealthState.set(String(s.id), { status: 'valid', message: 'Conexão e token válidos.' });
+            }
+        });
+        schoolFilterQuery = '';
+        if (schoolSearchInput) schoolSearchInput.value = '';
+        closeAddSchoolModal();
+        renderSchoolsSection({
+            nome_franquia: data.nome_franquia,
+            suggested_nome_franquia: data.suggested_nome_franquia
+        });
+        showAlert('success', data.message || 'Escola validada e adicionada com sucesso!');
+    } catch (err) {
+        console.error('Erro ao adicionar escola:', err);
+        if (confirmAddSchoolBtn) {
+            confirmAddSchoolBtn.disabled = false;
+            confirmAddSchoolBtn.querySelector('span').textContent = '+ Adicionar Escola';
+        }
+        if (addSchoolError) {
+            addSchoolError.textContent = 'Erro de comunicação ao validar o token. Tente novamente.';
+            addSchoolError.style.display = 'block';
+        }
+    }
+}
+
+function confirmRemoveSchool(schoolId, schoolName) {
+    showCustomModal({
+        title: 'Excluir Escola',
+        message: `Deseja realmente excluir <strong>${escapeHtml(schoolName || 'esta escola')}</strong> da lista?`,
+        icon: '🗑️',
+        isConfirm: true,
+        confirmText: 'Sim, Excluir',
+        cancelText: 'Cancelar',
+        onConfirm: async () => {
+            try {
+                const response = await fetch(`/api/config/escolas/${encodeURIComponent(schoolId)}?i=${encodeURIComponent(hash)}`, {
+                    method: 'DELETE'
+                });
+                const data = await response.json();
+                if (!response.ok || !data.success) {
+                    showAlert('error', data.error || 'Falha ao excluir a escola.');
+                    return;
+                }
+                expandedLinkIds.delete(String(schoolId));
+                schoolHealthState.delete(String(schoolId));
+                mergeServerSchoolsPreservingEdits(data.schools);
+                renderSchoolsSection({
+                    nome_franquia: data.nome_franquia,
+                    suggested_nome_franquia: data.suggested_nome_franquia
+                });
+                showAlert('success', data.message || 'Escola removida da lista.');
+            } catch (err) {
+                console.error('Erro ao excluir escola:', err);
+                showAlert('error', 'Erro de comunicação ao excluir a escola.');
+            }
+        }
+    });
+}
+
 // Exibe o modal customizado de alerta ou confirmação
+let customModalCloseTimer = null;
 function showCustomModal({ title, message, icon = '⚠️', isConfirm = false, onConfirm, onCancel, confirmText, cancelText, confirmBg, confirmBorder }) {
+    if (customModalCloseTimer) {
+        clearTimeout(customModalCloseTimer);
+        customModalCloseTimer = null;
+    }
     const modal = document.getElementById('customModal');
     const mTitle = document.getElementById('modalTitle');
     const mBody = document.getElementById('modalBody');
@@ -289,10 +872,14 @@ function showCustomModal({ title, message, icon = '⚠️', isConfirm = false, o
     btnCancel.parentNode.replaceChild(newBtnCancel, btnCancel);
 
     const closeModal = () => {
+        if (customModalCloseTimer) {
+            clearTimeout(customModalCloseTimer);
+        }
         modal.style.opacity = '0';
         modal.querySelector('.modal-content').style.transform = 'scale(0.9)';
-        setTimeout(() => {
+        customModalCloseTimer = setTimeout(() => {
             modal.style.display = 'none';
+            customModalCloseTimer = null;
         }, 200);
     };
 
@@ -317,12 +904,12 @@ function showAlert(type, message) {
 }
 
 // Bloqueia ou desbloqueia botoes de acao
-function setButtonsState(disabled, textTest = 'Testar Conexão', textSave = 'Salvar Configurações') {
-    testBtn.disabled = disabled;
-    saveBtn.disabled = disabled;
-    
-    testBtn.querySelector('span').textContent = textTest;
-    saveBtn.querySelector('span').textContent = textSave;
+function setButtonsState(disabled, textSave = '💾 Salvar Configurações') {
+    if (saveBtn) {
+        saveBtn.disabled = disabled;
+        const span = saveBtn.querySelector('span');
+        if (span) span.textContent = textSave;
+    }
 }
 
 // Exibe caixa vermelha com aviso no login
@@ -367,7 +954,7 @@ async function validateSchool() {
             localStorage.setItem('school_hash', data.hash);
             showCustomModal({
                 title: 'Sucesso',
-                message: `Escola Encontrada!<br>ID: ${data.id_atendimento}<br>Nome Fantasia: ${data.nome_fantasia}`,
+                message: `Escola Encontrada!<br>ID: ${escapeHtml(data.id_atendimento)}<br>Nome Fantasia: ${escapeHtml(data.nome_fantasia)}`,
                 icon: '🎉',
                 onConfirm: () => {
                     window.location.search = '?i=' + data.hash;
@@ -388,60 +975,44 @@ async function validateSchool() {
     }
 }
 
-// Testa a conexao com os parametros atuais do formulario
-async function testConnection() {
-    if (!hash) return;
-    setButtonsState(true, 'Testando...', 'Salvar');
-    
-    try {
-        const response = await fetch('/api/config/test', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ hash })
-        });
-        
-        const data = await response.json();
-        setButtonsState(false);
-        
-        if (data.success) {
-            showAlert('success', 'Conexão realizada com sucesso! 🎉');
-        } else {
-            showAlert('error', `Falha na conexão: ${data.error}`);
-        }
-    } catch (err) {
-        setButtonsState(false);
-        console.error('Erro ao testar conexao:', err);
-        showAlert('error', 'Ocorreu um erro ao tentar testar a conexão.');
-    }
-}
-
 // Salva as configuracoes no banco central
 async function saveConfig() {
     if (!hash) return;
     
     // Validar se ao menos 1 checkbox esta marcado
-    if (!showFinanceiro.checked && !showHorarios.checked && !showBoletim.checked && !showPlataforma.checked && !showConteudo.checked && !showValidador.checked && !showInteressados.checked) {
+    if (!showFinanceiro.checked && !showBoletim.checked && !showValidador.checked && !showInteressados.checked) {
         showAlert('error', 'Selecione pelo menos uma opção para ser exibida no chatbot.');
         return;
     }
 
-    setButtonsState(true, 'Testar Conexão', 'Salvando...');
+    if (schoolsData.length >= 2 && franchiseNameInput && !franchiseNameInput.value.trim()) {
+        showAlert('error', 'Preencha o Nome da Franquia para exibir no chatbot.');
+        franchiseNameInput.focus();
+        return;
+    }
+
+    setButtonsState(true, 'Salvando...');
     
+    const defaultValidador = 'https://suportedksoft.com.br/certificado/';
+    const resolvedValidador = (validadorCertificadoLink && validadorCertificadoLink.value.trim()) || defaultValidador;
+    if (validadorCertificadoLink && !validadorCertificadoLink.value.trim()) {
+        validadorCertificadoLink.value = defaultValidador;
+    }
+
     const configData = {
         hash: hash,
+        nome_franquia: schoolsData.length >= 2 && franchiseNameInput ? franchiseNameInput.value.trim() : '',
+        schools: schoolsData.map(s => ({
+            id: s.id,
+            cadastro_interessados_link: (s.cadastro_interessados_link || '').trim(),
+            atendimento_numero: (s.atendimento_numero || '').replace(/\D/g, '')
+        })),
         portal_aluno_link: portalAlunoLink ? portalAlunoLink.value : '',
-        atendimento_numero: atendimentoNumero ? atendimentoNumero.value.replace(/\D/g, '') : '',
-        cadastro_interessados_link: cadastroInteressadosLink ? cadastroInteressadosLink.value : '',
-        validador_certificado_link: validadorCertificadoLink ? validadorCertificadoLink.value : '',
+        validador_certificado_link: resolvedValidador,
         theme: themeSelect ? themeSelect.value : 'indigo',
         emoji: botEmoji ? botEmoji.value : '🤖',
         show_financeiro: showFinanceiro ? showFinanceiro.checked : true,
-        show_horarios: showHorarios ? showHorarios.checked : true,
         show_boletim: showBoletim ? showBoletim.checked : true,
-        show_plataforma: showPlataforma ? showPlataforma.checked : true,
-        show_conteudo: showConteudo ? showConteudo.checked : true,
         show_validador: showValidador ? showValidador.checked : true,
         show_interessados: showInteressados ? showInteressados.checked : true,
         show_todas_parcelas: showTodasParcelas ? showTodasParcelas.checked : true,
@@ -459,15 +1030,23 @@ async function saveConfig() {
         });
         
         const data = await response.json();
-        setButtonsState(false);
+        setButtonsState(false, '💾 Salvar Configurações');
         
         if (data.success) {
+            if (Array.isArray(data.schools)) {
+                schoolsData = data.schools.map(s => ({ ...s }));
+                renderSchoolsSection({
+                    nome_franquia: data.nome_franquia,
+                    suggested_nome_franquia: data.suggested_nome_franquia
+                });
+            }
+            markDirty(false);
             showAlert('success', 'Configurações salvas com sucesso!');
         } else {
             showAlert('error', `Falha ao salvar: ${data.error || 'Erro desconhecido.'}`);
         }
     } catch (err) {
-        setButtonsState(false);
+        setButtonsState(false, '💾 Salvar Configurações');
         console.error('Erro ao salvar configuracoes:', err);
         showAlert('error', 'Ocorreu um erro ao tentar enviar as configurações. Tente novamente.');
     }
@@ -479,11 +1058,76 @@ if (loginValidateBtn) {
 }
 
 // Event Listeners - Config Section
-testBtn.addEventListener('click', testConnection);
-saveBtn.addEventListener('click', saveConfig);
-themeSelect.addEventListener('change', (e) => {
-    applyTheme(e.target.value);
+if (saveBtn) saveBtn.addEventListener('click', saveConfig);
+if (schoolSearchInput) {
+    schoolSearchInput.addEventListener('input', (e) => {
+        schoolFilterQuery = e.target.value || '';
+        renderSchoolsListOnly();
+    });
+}
+if (themeSelect) {
+    themeSelect.addEventListener('change', (e) => {
+        applyTheme(e.target.value);
+        updateWidgetPreview();
+        markDirty(true);
+    });
+}
+if (addSchoolBtn) {
+    addSchoolBtn.addEventListener('click', openAddSchoolModal);
+}
+if (cancelAddSchoolBtn) {
+    cancelAddSchoolBtn.addEventListener('click', closeAddSchoolModal);
+}
+if (closeAddSchoolModalX) {
+    closeAddSchoolModalX.addEventListener('click', closeAddSchoolModal);
+}
+if (addSchoolForm) {
+    addSchoolForm.addEventListener('submit', handleAddSchool);
+}
+if (franchiseNameInput) {
+    franchiseNameInput.addEventListener('input', () => {
+        updateHeaderTitle();
+        markDirty(true);
+    });
+}
+[showFinanceiro, showBoletim, showValidador, showInteressados, showTodasParcelas].forEach(cb => {
+    if (cb) cb.addEventListener('change', () => markDirty(true));
 });
+if (validadorCertificadoLink) {
+    validadorCertificadoLink.addEventListener('input', () => markDirty(true));
+}
+if (widgetPosition) {
+    widgetPosition.addEventListener('change', () => {
+        updateWidgetPreview();
+        markDirty(true);
+    });
+}
+if (widgetText) {
+    widgetText.addEventListener('input', () => {
+        updateWidgetPreview();
+        markDirty(true);
+    });
+}
+if (newSchoolWhatsapp) {
+    newSchoolWhatsapp.addEventListener('input', (e) => {
+        const start = e.target.selectionStart;
+        const originalLen = e.target.value.length;
+        const formatted = formatPhone(e.target.value);
+        e.target.value = formatted;
+        const newLen = formatted.length;
+        if (typeof start === 'number') {
+            const nextPos = Math.max(0, start + (newLen - originalLen));
+            e.target.selectionStart = e.target.selectionEnd = nextPos;
+        }
+    });
+}
+if (addSchoolModal) {
+    addSchoolModal.addEventListener('click', (e) => {
+        if (e.target === e.currentTarget) {
+            closeAddSchoolModal();
+        }
+    });
+}
 
 // Botão de Copiar Código do Widget
 const copyWidgetCodeBtn = document.getElementById('copyWidgetCodeBtn');
@@ -507,32 +1151,21 @@ if (copyWidgetCodeBtn) {
     });
 }
 
-if (atendimentoNumero) {
-    atendimentoNumero.addEventListener('input', (e) => {
-        const start = e.target.selectionStart;
-        const originalLen = e.target.value.length;
-        
-        const formatted = formatPhone(e.target.value);
-        e.target.value = formatted;
-        
-        const newLen = formatted.length;
-        e.target.selectionStart = e.target.selectionEnd = start + (newLen - originalLen);
-    });
-}
-
 // Lógica de abertura/fechamento do seletor de Emojis
 const emojiPicker = document.getElementById('emojiPicker');
 
 botEmoji.addEventListener('click', (e) => {
     e.stopPropagation();
     if (!hash) return;
-    emojiPicker.style.display = emojiPicker.style.display === 'none' ? 'flex' : 'none';
+    emojiPicker.style.display = emojiPicker.style.display === 'none' ? 'grid' : 'none';
 });
 
 document.querySelectorAll('.emoji-option').forEach(option => {
-    option.addEventListener('click', (e) => {
+    option.addEventListener('click', () => {
         botEmoji.value = option.textContent;
         emojiPicker.style.display = 'none';
+        updateWidgetPreview();
+        markDirty(true);
     });
 });
 
@@ -591,7 +1224,7 @@ async function checkWhatsAppStatus() {
         } else if (data.status === 'CONNECTED') {
             let infoText = 'WhatsApp Conectado! Chatbot ativo.';
             if (data.info && data.info.pushname) {
-                infoText = `Conectado como: <strong>${data.info.pushname}</strong> (${data.info.wid || ''})`;
+                infoText = `Conectado como: <strong>${escapeHtml(data.info.pushname)}</strong> (${escapeHtml(data.info.wid || '')})`;
             }
             if (waStatusText) {
                 waStatusText.innerHTML = infoText;
@@ -653,7 +1286,7 @@ if (waActivateBtn) {
                 
                 try {
                     const response = await fetch(`/api/whatsapp/status?i=${hash}&init=true`);
-                    const data = await response.json();
+                    await response.json();
                     checkWhatsAppStatus();
                 } catch (err) {
                     console.error('Erro ao iniciar o WhatsApp:', err);

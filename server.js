@@ -23,8 +23,27 @@ const path = require('path');
 const crypto = require('crypto');
 const mysql = require('mysql2/promise');
 const { exec } = require('child_process');
-const db = require('./db');
 const ConfigService = require('./ConfigService');
+const DKSoftApiService = require('./DKSoftApiService');
+
+function getOfflineMessage(emoji = '🤖') {
+    const cleanEmoji = (emoji || '🤖').toString().trim() || '🤖';
+    return `${cleanEmoji} Ops, estou sem conexão. Tente novamente mais tarde. Para casos urgentes, entre em contato direto com a escola.`;
+}
+
+async function isChatbotConfigured(schoolOrHash) {
+    if (!schoolOrHash) return false;
+    const school = typeof schoolOrHash === 'string'
+        ? await ConfigService.getSchoolConfig(schoolOrHash)
+        : schoolOrHash;
+    if (!school) return false;
+
+    const hashKey = school.hash || school.id_atendimento;
+    const schools = hashKey ? await ConfigService.getFranchiseSchools(hashKey) : [];
+    const hasConfiguredUnit = Array.isArray(schools) && schools.some(s => s && s.api_token && String(s.api_token).trim() !== '');
+    const hasOwnToken = !!(school.api_token && String(school.api_token).trim() !== '');
+    return hasConfiguredUnit || hasOwnToken;
+}
 
 // Helper to calculate payment status: overdue (hoje > vencimento) and blocked (hoje > vencimento + 2 dias)
 function getSchoolPaymentStatus(school) {
@@ -34,11 +53,10 @@ function getSchoolPaymentStatus(school) {
 
     // Se a franquia estiver bloqueada por alguma unidade atrasada
     if (school.franchise_blocked) {
-        const emoji = school.emoji || '🤖';
         return {
             overdue: true,
             blocked: true,
-            blockedMessage: `${emoji} Ops, estou sem conexão. Tente novamente mais tarde. Para casos urgentes, entre em contato direto com a escola.`
+            blockedMessage: getOfflineMessage(school.emoji || '🤖')
         };
     }
 
@@ -63,14 +81,12 @@ function getSchoolPaymentStatus(school) {
     blockLimit.setDate(blockLimit.getDate() + 2);
     const blocked = today.getTime() > blockLimit.getTime();
 
-    const emoji = school.emoji || '🤖';
-    const blockedMessage = blocked 
-        ? `${emoji} Ops, estou sem conexão. Tente novamente mais tarde. Para casos urgentes, entre em contato direto com a escola.` 
+    const blockedMessage = blocked
+        ? getOfflineMessage(school.emoji || '🤖')
         : null;
 
     return { overdue, blocked, blockedMessage };
 }
-
 const app = express();
 const PORT = process.env.PORT || 3000;
 
@@ -132,23 +148,10 @@ async function validateSchoolCentral(id_atendimento, cnpj) {
             throw new Error('DKAPP_INACTIVE');
         }
 
-        // Busca na tabela clientes_online
-        const [onlineRows] = await dkPool.execute(
-            'SELECT banco_dk, usuario_dk, senha_dk FROM CLIENTES_ONLINE WHERE id_cliente = ?',
-            [matchedClient.id_cliente]
-        );
-
-        if (onlineRows.length === 0) {
-            throw new Error('Necessário migrar para a versão online para utilizar o ChatBot.');
-        }
-
         return {
             id_cliente: matchedClient.id_cliente,
             nome_fantasia: matchedClient.nome ? matchedClient.nome.toString().trim() : '',
-            id_atendimento: matchedClient.id_cliente,
-            banco_dk: onlineRows[0].banco_dk,
-            usuario_dk: onlineRows[0].usuario_dk ? onlineRows[0].usuario_dk.toString().trim() : 'sysdba',
-            senha_dk: onlineRows[0].senha_dk
+            id_atendimento: matchedClient.id_cliente
         };
     } catch (err) {
         throw err;
@@ -182,46 +185,15 @@ function formatCurrency(val) {
     return num.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
-// Retorna se há materiais online globais e se há integrações globais ativas
+// Opções globais simplificadas
 async function getGlobalOptions() {
-    let hasOnlineContent = false;
-    let hasActiveIntegration = false;
-
-    // 1. Verificar se há qualquer material cadastrado
-    try {
-        const result = await db.execute('SELECT COUNT(*) AS CNT FROM MODULOS_MATERIAIS');
-        if (result.length > 0 && result[0].CNT > 0) {
-            hasOnlineContent = true;
-        }
-    } catch (err) {
-        console.error('Erro ao verificar material online global:', err);
-    }
-
-    // 2. Verificar se há integrações ativas (Evolua, OM EAD, Gillis ou DKAPP)
-    try {
-        const queryParam = `SELECT INTEGRA_EVOLUA, INTEGRA_OM_EAD, INTEGRA_GILLIS, DKAPP FROM PARAMETROS`;
-        const paramsRow = await db.execute(queryParam);
-        if (paramsRow.length > 0) {
-            const params = paramsRow[0];
-            const isEvolua = params.INTEGRA_EVOLUA && params.INTEGRA_EVOLUA.toString().trim().toUpperCase() === 'S';
-            const isOmEad = params.INTEGRA_OM_EAD && params.INTEGRA_OM_EAD.toString().trim().toUpperCase() === 'S';
-            const isGillis = params.INTEGRA_GILLIS && params.INTEGRA_GILLIS.toString().trim().toUpperCase() === 'S';
-            const isDkApp = params.DKAPP && params.DKAPP.toString().trim().toUpperCase() === 'S';
-            if (isEvolua || isOmEad || isGillis || isDkApp) {
-                hasActiveIntegration = true;
-            }
-        }
-    } catch (err) {
-        console.error('Erro ao verificar integrações globais:', err);
-    }
-
-    return { hasOnlineContent, hasActiveIntegration };
+    return { hasOnlineContent: false, hasActiveIntegration: false };
 }
 
 const globalOptionsCache = {}; // schoolHash -> { data: options, timestamp: number }
 const OPTIONS_CACHE_TTL = 10 * 60 * 1000; // 10 minutos
 
-// Retorna a lista de opções de menu disponíveis com base na configuração e dados do estudante
+// Retorna a lista de opções de menu disponíveis com base na configuração da escola
 async function getAvailableOptions(hash, studentId = null) {
     if (!studentId) {
         const now = Date.now();
@@ -232,56 +204,22 @@ async function getAvailableOptions(hash, studentId = null) {
     }
     const config = (await ConfigService.getSchoolConfig(hash)) || {};
     const showFinanceiro = config.show_financeiro !== false;
-    const showHorarios = config.show_horarios !== false;
     const showBoletim = config.show_boletim !== false;
-    const showPlataforma = config.show_plataforma !== false;
-    const showConteudo = config.show_conteudo !== false;
     const showValidador = config.show_validador !== false;
     const showInteressados = config.show_interessados !== false;
 
     const options = [];
 
-    // 1. Financeiro
+    // 1. Financeiro (Boletos e parcelas em aberto via API DKSOFT)
     if (showFinanceiro) {
         options.push({ id: 'financeiro', label: 'Financeiro' });
     }
-    // 2. Horários
-    if (showHorarios) {
-        options.push({ id: 'horarios', label: 'Horários' });
-    }
-    // 3. Boletim
+    // 2. Boletim (Notas e cursos via API DKSOFT)
     if (showBoletim) {
         options.push({ id: 'boletim', label: 'Boletim' });
     }
-    // 4. Acesso da Plataforma
-    if (showPlataforma) {
-        let hasIntegration = false;
-        try {
-            const queryParam = `SELECT INTEGRA_EVOLUA, INTEGRA_OM_EAD, INTEGRA_GILLIS, DKAPP FROM PARAMETROS`;
-            const paramsRow = await db.execute(hash, queryParam);
-            if (paramsRow.length > 0) {
-                const params = paramsRow[0];
-                const isEvolua = params.INTEGRA_EVOLUA && params.INTEGRA_EVOLUA.toString().trim().toUpperCase() === 'S';
-                const isOmEad = params.INTEGRA_OM_EAD && params.INTEGRA_OM_EAD.toString().trim().toUpperCase() === 'S';
-                const isGillis = params.INTEGRA_GILLIS && params.INTEGRA_GILLIS.toString().trim().toUpperCase() === 'S';
-                const isDkApp = params.DKAPP && params.DKAPP.toString().trim().toUpperCase() === 'S';
-                if (isEvolua || isOmEad || isGillis || isDkApp) {
-                    hasIntegration = true;
-                }
-            }
-        } catch (err) {
-            console.error('Erro ao verificar integrações:', err);
-        }
-        if (hasIntegration) {
-            options.push({ id: 'plataforma', label: 'Acesso da Plataforma' });
-        }
-    }
-    // 5. Conteúdo Online
-    if (showConteudo) {
-        options.push({ id: 'conteudo', label: 'Conteúdo Online' });
-    }
 
-    // 6. Validador de Certificado (Sempre visível se showValidador estiver ativo)
+    // 3. Validador de Certificado (Sempre visível se showValidador estiver ativo)
     if (showValidador) {
         options.push({ 
             id: 'validador', 
@@ -290,7 +228,7 @@ async function getAvailableOptions(hash, studentId = null) {
         });
     }
 
-    // 7. Cadastro de Interessados (Apenas se não identificado e showInteressados ativo)
+    // 4. Cadastro de Interessados (Apenas se não identificado e showInteressados ativo)
     if (!studentId && showInteressados) {
         options.push({ 
             id: 'cadastro', 
@@ -299,8 +237,10 @@ async function getAvailableOptions(hash, studentId = null) {
         });
     }
 
-    // 8. Falar com atendente (Apenas se configurado o número de atendimento)
-    if (config.atendimento_numero && config.atendimento_numero.toString().trim() !== '') {
+    // 5. Falar com atendente (Apenas se configurado o número de atendimento na escola ou em alguma unidade)
+    const franchiseSchools = await ConfigService.getFranchiseSchools(hash);
+    const hasUnitPhone = franchiseSchools.some(s => s.atendimento_numero && s.atendimento_numero.toString().trim() !== '');
+    if ((config.atendimento_numero && config.atendimento_numero.toString().trim() !== '') || hasUnitPhone) {
         options.push({ 
             id: 'atendente', 
             label: 'Falar com atendente', 
@@ -312,6 +252,153 @@ async function getAvailableOptions(hash, studentId = null) {
         globalOptionsCache[hash] = { data: options, timestamp: Date.now() };
     }
     return options;
+}
+
+function normalizeCourseKey(name) {
+    return (name || '')
+        .toString()
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ');
+}
+
+async function fetchFranchiseCoursesForCadastro(schools) {
+    const courseMap = new Map();
+    let failedCount = 0;
+
+    await Promise.all((schools || []).map(async (school) => {
+        const apiToken = (school && (school.api_token || process.env.DKSOFT_API_TOKEN) || '').toString().trim();
+        if (!apiToken) {
+            failedCount++;
+            return;
+        }
+        try {
+            const pacotes = await DKSoftApiService.getPacotes(apiToken, { timeout: 8000 });
+            for (const p of (pacotes || [])) {
+                const rawName = (p && (p.nome || p.PACOTE_NOME || p.name) || '').toString().trim();
+                const key = normalizeCourseKey(rawName);
+                if (!key) continue;
+
+                if (!courseMap.has(key)) {
+                    courseMap.set(key, {
+                        key,
+                        name: rawName,
+                        schools: []
+                    });
+                }
+                const entry = courseMap.get(key);
+                const sKey = school.schoolKey || school.hash || String(school.id || school.id_atendimento_vinculado || school.nome_fantasia);
+                if (!entry.schools.some(ex => (ex.schoolKey || ex.hash || String(ex.id || ex.id_atendimento_vinculado || ex.nome_fantasia)) === sKey)) {
+                    entry.schools.push(school);
+                }
+            }
+        } catch (err) {
+            failedCount++;
+            console.warn(`[Interessados] Não foi possível consultar pacotes da escola [${school.nome_fantasia}]:`, err.message);
+        }
+    }));
+
+    return {
+        courses: Array.from(courseMap.values()),
+        incompleteCourses: failedCount > 0
+    };
+}
+
+function buildCadastroCoursePrompt(courses, hasFallbackAllOption, prefix = null) {
+    let responseText = prefix || 'Qual curso você tem interesse em conhecer?\n\n';
+    courses.forEach((c, idx) => {
+        responseText += `${idx + 1} - **${c.name}**\n`;
+    });
+
+    const options = courses.map((c, idx) => ({
+        id: `cadastro_course_${idx + 1}`,
+        label: c.name,
+        url: null
+    }));
+
+    if (hasFallbackAllOption) {
+        const otherIndex = courses.length + 1;
+        responseText += `${otherIndex} - **Outro curso (ver todas as unidades)**\n`;
+        options.push({
+            id: 'cadastro_course_all',
+            label: 'Outro curso (ver todas as unidades)',
+            url: null
+        });
+    }
+
+    const exitIndex = options.length + 1;
+    options.push({ id: 'sair', label: 'Sair', url: null });
+    responseText += `\n${exitIndex} - **Sair**`;
+    responseText += '\n\nDigite a opção desejada👇';
+
+    return { responseText, options };
+}
+
+function buildCadastroSchoolPrompt(schools, prefix = null) {
+    let responseText = prefix || 'Selecione a escola que deseja conhecer os cursos:\n\n';
+    schools.forEach((s, idx) => {
+        responseText += `${idx + 1} - **${s.nome_fantasia}**\n`;
+    });
+
+    const options = schools.map((s) => ({
+        id: `cadastro_school_${s.schoolKey || s.hash}`,
+        label: s.nome_fantasia,
+        url: null
+    }));
+    options.push({ id: 'sair', label: 'Sair', url: null });
+    responseText += `\n${schools.length + 1} - **Sair**`;
+    responseText += '\n\nDigite a opção desejada👇';
+
+    return { responseText, options };
+}
+
+async function sendCadastroResult(res, session, selectedSchool, selectedCourseName = null) {
+    const schoolHash = (selectedSchool && selectedSchool.hash) || session.hash;
+    const schoolConfig = await ConfigService.getSchoolConfig(schoolHash);
+
+    session.step = 'WELCOME';
+    session.student = null;
+    delete session.franchiseSchools;
+    delete session.cadastroCourses;
+    delete session.selectedCadastroCourse;
+    delete session.allCadastroSchools;
+    delete session.cadastroIncompleteCourses;
+    delete session.availableOptions;
+
+    const greeting = await getGreetingMessage(session.hash);
+    const rawCadastroLink = ((selectedSchool && selectedSchool.cadastro_interessados_link) || (schoolConfig && schoolConfig.cadastro_interessados_link) || '').toString().trim();
+    const redirectUrl = rawCadastroLink !== '' ? formatUrl(rawCadastroLink) : null;
+    const unitName = (selectedSchool && selectedSchool.nome_fantasia) || (schoolConfig && schoolConfig.nome_fantasia) || 'nossa unidade';
+    const coursePart = selectedCourseName ? ` para o curso **${selectedCourseName}**` : '';
+
+    if (redirectUrl) {
+        return res.json({
+            response: `Clique no link a seguir para se cadastrar${coursePart} na unidade **${unitName}**:\n[Quero conhecer os cursos](${redirectUrl})\n\nEm breve um atendente retornará o contato 😉`,
+            options: greeting.options,
+            isIdentified: false,
+            redirectUrl: null
+        });
+    }
+
+    const atendNumber = ((selectedSchool && selectedSchool.atendimento_numero) || (schoolConfig && schoolConfig.atendimento_numero) || '').toString().trim();
+    if (atendNumber) {
+        const number = atendNumber.replace(/\D/g, '');
+        return res.json({
+            response: `Para conhecer${coursePart || ' os cursos'} na unidade **${unitName}**, entre em contato via WhatsApp:\n[Abrir WhatsApp](https://wa.me/${number})`,
+            options: greeting.options,
+            isIdentified: false,
+            redirectUrl: null
+        });
+    }
+
+    return res.json({
+        response: `Por favor, entre em contato direto com a unidade **${unitName}** para mais informações sobre${selectedCourseName ? ` o curso **${selectedCourseName}**` : ' os cursos'}.`,
+        options: greeting.options,
+        isIdentified: false,
+        redirectUrl: null
+    });
 }
 
 // Retorna o ano de nascimento a partir de uma data
@@ -332,20 +419,14 @@ async function getGreetingMessage(hash, studentId = null, studentName = null) {
     if (studentId && studentName) {
         response = `Olá **${studentName}**! Fico feliz em falar com você novamente. ${emoji}\n\nComo posso te ajudar hoje?\n\n`;
     } else {
-        let nomeFantasia = 'DKSOFT';
-        if (config.nome_franquia) {
-            nomeFantasia = config.nome_franquia;
-            response = `${emoji} Olá! Seja bem-vindo à **${nomeFantasia}**\n\nComo posso te ajudar hoje?\n\n`;
+        const isFranchise = !!(config.is_franchise && config.nome_franquia);
+        const nomeExibicao = isFranchise
+            ? config.nome_franquia
+            : (config.nome_exibicao || config.nome_fantasia || 'DKSOFT');
+        if (isFranchise) {
+            response = `${emoji} Olá! Seja bem-vindo à **${nomeExibicao}**\n\nComo posso te ajudar hoje?\n\n`;
         } else {
-            try {
-                const result = await db.execute(hash, 'SELECT FIRST 1 NOME_FANTASIA FROM EMPRESA');
-                if (result && result.length > 0 && result[0].NOME_FANTASIA) {
-                    nomeFantasia = result[0].NOME_FANTASIA.toString().trim();
-                }
-            } catch (err) {
-                console.error('Erro ao buscar NOME_FANTASIA da EMPRESA:', err.message);
-            }
-            response = `${emoji} Olá! Seja bem-vindo à Instituição **${nomeFantasia}**\n\nComo posso te ajudar hoje?\n\n`;
+            response = `${emoji} Olá! Seja bem-vindo à Instituição **${nomeExibicao}**\n\nComo posso te ajudar hoje?\n\n`;
         }
     }
 
@@ -373,9 +454,10 @@ async function getGreetingMessage(hash, studentId = null, studentName = null) {
 }
 
 // Retorna a mensagem de bloqueio formatada com a opção de falar com atendente e a opção Sair
-async function getBlockedResponse(hash) {
+async function getBlockedResponse(hash, targetSchool = null) {
     const config = (await ConfigService.getSchoolConfig(hash)) || {};
-    const atendimentoNumber = config.atendimento_numero ? config.atendimento_numero.toString().trim() : '';
+    const rawNumber = (targetSchool && targetSchool.atendimento_numero) || config.atendimento_numero || '';
+    const atendimentoNumber = rawNumber ? rawNumber.toString().trim() : '';
     const atendenteOptions = [];
     let responseText = "Entre em contato com a escola para mais informações";
     
@@ -407,583 +489,175 @@ async function getBlockedResponse(hash) {
     };
 }
 
-// Lógica de consulta de Boleto
+// Lógica de consulta de Boleto via API DKSOFT
 async function processBoleto(hash, session, studentId, studentName) {
-    const coursesQuery = `
-        SELECT 
-            AC.ID_ALUNO_CURSO, AC.CONTRATO, AC.SITUACAO, AC.PAG_RECORRENTE,
-            P.NOME AS PACOTE_NOME, T.NOME AS TURMA_NOME
-        FROM ALUNOS_CURSOS AC
-        LEFT JOIN PACOTES P ON AC.ID_PACOTE = P.ID_PACOTE
-        LEFT JOIN TURMAS T ON AC.ID_TURMA = T.ID_TURMA
-        WHERE AC.ID_ALUNO = ?
-    `;
-    
     try {
-        const courses = await db.execute(hash, coursesQuery, [studentId]);
-        
-        let isFormatoB = true;
-        try {
-            const pjpRows = await db.execute(hash, 'SELECT FORMATO FROM PARAMETROS_PJ');
-            if (pjpRows && pjpRows.length > 0) {
-                const formato = pjpRows[0].FORMATO ? pjpRows[0].FORMATO.toString().trim().toUpperCase() : '';
-                isFormatoB = (formato === 'B');
-            }
-        } catch (pjpErr) {
-            console.error('Erro ao consultar PARAMETROS_PJ:', pjpErr.message);
-        }
-
-        const courseMap = {};
-        let hasAcordoCancelamento = false;
-        
-        courses.forEach(c => {
-            const id = c.ID_ALUNO_CURSO;
-            const situacao = c.SITUACAO ? c.SITUACAO.toString().trim() : '';
-            const contrato = c.CONTRATO ? c.CONTRATO.toString().trim() : 'Sem Contrato';
-            const nome = (c.PACOTE_NOME || c.TURMA_NOME || 'Curso').toString().trim();
-            
-            courseMap[id] = {
-                id,
-                situacao,
-                contrato,
-                nome,
-                pagRecorrente: c.PAG_RECORRENTE ? c.PAG_RECORRENTE.toString().trim() : ''
-            };
-            
-            if (situacao.toLowerCase() === 'acordo cancelamento') {
-                hasAcordoCancelamento = true;
-            }
-        });
-
-        const caixaQuery = `
-            SELECT 
-                C.NUMERO_LANCAMENTO, 
-                C.VENCIMENTO, 
-                C.VALOR, 
-                C.QUITADO, 
-                C.PJ_LINK, 
-                C.PJ_LINHA_DIGITAVEL,
-                C.HISTORICO,
-                C.AUTENTICACAO,
-                C.DOCUMENTO,
-                C.HISTORICO_CARNE,
-                C.RECORRENTE_MSG,
-                C.ID_ALUNO_CURSO,
-                C.ID_CONTA
-            FROM CAIXA C
-            WHERE C.ID_ALUNO = ? 
-              AND (C.QUITADO IS NULL OR TRIM(C.QUITADO) <> 'S')
-            ORDER BY C.VENCIMENTO ASC
-        `;
-        
-        const rawCaixa = await db.execute(hash, caixaQuery, [studentId]);
-        
-        // Filtrar e agrupar lançamentos por conta/curso
-        const groups = {};
-        const extraCodes = [];
-        
-        rawCaixa.forEach(row => {
-            const courseId = row.ID_ALUNO_CURSO;
-            const course = courseMap[courseId] || { situacao: '', contrato: 'Sem Contrato', nome: 'Mensalidades/Taxas Geral', pagRecorrente: '' };
-            
-            const sit = course.situacao.toLowerCase();
-            // Cursos com situação "cancelado" e "acordo cancelamento" não devem ter as parcelas listadas
-            if (sit === 'cancelado' || sit === 'acordo cancelamento') {
-                return;
-            }
-            
-            const groupKey = row.ID_CONTA ? `conta_${row.ID_CONTA}` : (courseId ? `curso_${courseId}` : 'geral');
-            if (!groups[groupKey]) {
-                groups[groupKey] = {
-                    course,
-                    items: []
-                };
-            }
-            groups[groupKey].items.push(row);
-        });
-
         const config = (await ConfigService.getSchoolConfig(hash)) || {};
-        const showTodasParcelas = config.show_todas_parcelas !== false;
+        const apiToken = (session && session.targetSchool && session.targetSchool.api_token) || config.api_token || config.api_keys || process.env.DKSOFT_API_TOKEN;
 
-        const messageParts = [];
-        const groupIds = Object.keys(groups);
-        
-        if (groupIds.length > 0) {
-            const headerText = showTodasParcelas 
-                ? `Aqui estão as parcelas pendentes para **${studentName}**:`
-                : `Aqui está a sua próxima parcela em aberto para **${studentName}**:`;
-            
-            messageParts.push(headerText);
-            
-            groupIds.forEach(gId => {
-                const group = groups[gId];
-                const itemsToShow = showTodasParcelas ? group.items : group.items.slice(0, 1);
-                
-                itemsToShow.forEach((row, index) => {
-                    let itemText = `📄 **Contrato: ${group.course.contrato} - ${group.course.nome}**\n`;
-                    const vencimento = formatDate(row.VENCIMENTO);
-                    const valor = formatCurrency(row.VALOR);
-                    let link = row.PJ_LINK ? row.PJ_LINK.toString().trim() : '';
-                    if (!isFormatoB && link) {
-                        link = link.replace('formato=carne', 'formato=pixcarne');
-                    }
-                    const historico = row.HISTORICO ? row.HISTORICO.toString().trim() : 'Mensalidade';
-                    
-                    const isRecorrente = group.course.pagRecorrente && group.course.pagRecorrente.toUpperCase() === 'S';
-
-                    if (isRecorrente) {
-                        itemText += `${index + 1} - **${historico}**\n`;
-                        itemText += `   📅 Vencimento: ${vencimento}\n`;
-                        itemText += `   💰 Valor: ${valor}\n`;
-                        itemText += `   💳 *Esta mensalidade possui cobrança recorrente e será cobrada automaticamente no cartão de crédito cadastrado (Boleto não enviado).*`;
-                        messageParts.push(itemText);
-                    } else if (link) {
-                        itemText += `${index + 1} - **${historico}**\n`;
-                        itemText += `   📅 Vencimento: ${vencimento}\n`;
-                        itemText += `   💰 Valor: ${valor}\n`;
-                        if (isFormatoB) {
-                            itemText += `   🔗 [Clique aqui para abrir o boleto](${link})\n`;
-                        } else {
-                            itemText += `   🔗 [Clique aqui para pagar via PIX](${link})\n`;
-                        }
-
-                        let linhaDig = row.PJ_LINHA_DIGITAVEL ? row.PJ_LINHA_DIGITAVEL.toString().trim() : '';
-
-                        // Procurar por PIX Copia e Cola
-                        let pixCopiaCola = null;
-                        const pixFields = ['PJ_LINHA_DIGITAVEL', 'AUTENTICACAO', 'DOCUMENTO', 'HISTORICO_CARNE', 'RECORRENTE_MSG'];
-                        for (const field of pixFields) {
-                            if (row[field]) {
-                                const val = row[field].toString().trim();
-                                if (val.startsWith('000201') && val.length >= 80) {
-                                    pixCopiaCola = val;
-                                    break;
-                                }
-                            }
-                        }
-                        
-                        if (linhaDig && linhaDig.startsWith('000201') && linhaDig.length >= 80) {
-                            if (!pixCopiaCola) pixCopiaCola = linhaDig;
-                            linhaDig = '';
-                        }
-                        
-                        if (linhaDig) {
-                            itemText += `   💳 *Linha Digitável (Copia e Cola enviada abaixo):*\n`;
-                        }
-                        
-                        if (pixCopiaCola) {
-                            itemText += `   🔑 *PIX Copia e Cola (enviado abaixo):*\n`;
-                        }
-
-                        messageParts.push(itemText.trim());
-
-                        if (linhaDig) {
-                            messageParts.push(linhaDig);
-                        }
-
-                        if (pixCopiaCola) {
-                            messageParts.push(pixCopiaCola);
-                        }
-                    } else {
-                        itemText += `${index + 1} - **${historico}**\n`;
-                        itemText += `   📅 Vencimento: ${vencimento}\n`;
-                        itemText += `   💰 Valor: ${valor}\n`;
-                        itemText += `   📞 Entre em contato com a secretaria da escola para mais informações`;
-                        messageParts.push(itemText);
-                    }
-                });
-            });
+        if (!apiToken) {
+            return `Esta escola ainda não possui o Token da API DKSOFT configurado no painel administrativo. Por favor, entre em contato com a secretaria.`;
         }
 
-        if (hasAcordoCancelamento) {
-            messageParts.push(`⚠️ **Importante:** Identificamos contrato(s) com a situação "Acordo Cancelamento". Por favor, entre em contato com a escola para mais informações.`);
-        }
+        const parcelas = await DKSoftApiService.getParcelasAbertas(apiToken, studentId);
 
-        if (messageParts.length === 0) {
+        if (!parcelas || parcelas.length === 0) {
             return `Não encontrei nenhum boleto pendente cadastrado para **${studentName}**. 🎉\n\nSe precisar de algo mais, escolha outra opção ou digite **Sair**.`;
         }
+
+        // Filtra parcelas de cursos cancelados se houver indicação
+        const parcelasValidas = parcelas.filter(p => {
+            const sit = (p.situacao_curso || '').toString().trim().toLowerCase();
+            return sit !== 'cancelado' && sit !== 'acordo cancelamento';
+        });
+
+        if (parcelasValidas.length === 0) {
+            return `Não encontrei nenhum boleto pendente em aberto para **${studentName}**. 🎉\n\nSe precisar de algo mais, escolha outra opção ou digite **Sair**.`;
+        }
+
+        const showTodasParcelas = config.show_todas_parcelas !== false;
+        const messageParts = [];
+
+        const headerText = showTodasParcelas 
+            ? `Aqui estão as parcelas pendentes para **${studentName}**:`
+            : `Aqui está a sua próxima parcela em aberto para **${studentName}**:`;
+        
+        messageParts.push(headerText);
+
+        const orderedParcelas = showTodasParcelas
+            ? parcelasValidas
+            : [...parcelasValidas].sort((a, b) => {
+                const ta = a && a.vencimento ? new Date(a.vencimento).getTime() : Number.MAX_SAFE_INTEGER;
+                const tb = b && b.vencimento ? new Date(b.vencimento).getTime() : Number.MAX_SAFE_INTEGER;
+                return (isNaN(ta) ? Number.MAX_SAFE_INTEGER : ta) - (isNaN(tb) ? Number.MAX_SAFE_INTEGER : tb);
+            });
+        const itemsToShow = showTodasParcelas ? orderedParcelas : orderedParcelas.slice(0, 1);
+
+        itemsToShow.forEach((row, index) => {
+            const contrato = row.contrato ? `Contrato: ${row.contrato} - ` : '';
+            const pacote = row.pacote || 'Curso';
+            let itemText = `📄 **${contrato}${pacote}**\n`;
+            const vencimento = formatDate(row.vencimento);
+            const valor = formatCurrency(row.valor);
+            const historico = row.historico ? row.historico.toString().trim() : 'Mensalidade';
+            const link = row.pj_link ? row.pj_link.toString().trim() : '';
+
+            itemText += `${index + 1} - **${historico}**\n`;
+            itemText += `   📅 Vencimento: ${vencimento}\n`;
+            itemText += `   💰 Valor: ${valor}\n`;
+
+            if (link) {
+                itemText += `   🔗 [Clique aqui para abrir o boleto / pagar via PIX](${link})\n`;
+            } else {
+                itemText += `   📞 Entre em contato com a secretaria da escola para mais informações\n`;
+            }
+
+            messageParts.push(itemText.trim());
+        });
 
         messageParts.push(`Se precisar de algo mais, escolha outra opção ou digite **Sair**.`);
         return messageParts;
     } catch (err) {
-        console.error('Erro ao buscar boletos:', err);
-        return `Desculpe, ocorreu um erro ao consultar os boletos. Por favor, tente novamente mais tarde.`;
+        console.error('Erro ao buscar parcelas via API:', err);
+        return `Desculpe, ocorreu um erro ao consultar seus boletos via API. Por favor, tente novamente mais tarde.`;
     }
 }
 
-// Lógica de consulta de Horários
-async function processHorarios(hash, session, studentId, studentName) {
-    const queryCursos = `
-        SELECT 
-            AC.ID_ALUNO_CURSO, 
-            AC.AULA_TIPO, 
-            AC.ID_TURMA,
-            AC.SITUACAO,
-            P.NOME AS PACOTE_NOME,
-            T.NOME AS TURMA_NOME
-        FROM ALUNOS_CURSOS AC
-        LEFT JOIN PACOTES P ON AC.ID_PACOTE = P.ID_PACOTE
-        LEFT JOIN TURMAS T ON AC.ID_TURMA = T.ID_TURMA
-        WHERE AC.ID_ALUNO = ? 
-          AND AC.SITUACAO NOT IN ('Cancelado', 'Concluído', 'Acordo Cancelamento')
-    `;
-
+// Obtem a situacao atual do aluno via API DKSOFT
+async function getStudentStatus(hash, studentId, targetSchool = null) {
     try {
-        const cursos = await db.execute(hash, queryCursos, [studentId]);
-        if (cursos.length === 0) {
-            return `Não encontrei nenhum curso ativo ou em andamento para **${studentName}** no momento. 🤷‍♂️\n\nSe precisar de algo mais, escolha outra opção ou digite **Sair**.`;
-        }
-
-        const promises = cursos.map(async (curso) => {
-            const queryHorarios = `
-                select 
-                cast(list(trim(H.DIA)||' das '||H.HORARIO, ', ') as varchar(2000)) as HORARIOS
-                from SPHORARIOS_ALUNO_CURSO('N', ?, ?, ?) H
-                left join HORARIOS_FUNCIONAMENTO HF on(H.ID_HORARIO = HF.ID_HORARIOS_FUNCIONAMENTO)
-                left join HORARIOS_CADASTRO HC on(HF.ID_HORARIO=HC.ID_HORARIO)
-            `;
-            const params = [curso.ID_ALUNO_CURSO, curso.AULA_TIPO, curso.ID_TURMA];
-            const horariosResult = await db.execute(hash, queryHorarios, params);
-            
-            let horarios = 'Sem horário agendado';
-            if (horariosResult.length > 0 && horariosResult[0].HORARIOS) {
-                horarios = horariosResult[0].HORARIOS.toString().trim();
-            }
-            
-            const nomeCurso = (curso.PACOTE_NOME || curso.TURMA_NOME || 'Curso').toString().trim();
-            return {
-                nomeCurso,
-                situacao: curso.SITUACAO.toString().trim(),
-                horarios
-            };
-        });
-
-        const schedules = await Promise.all(promises);
-
-        let response = `Aqui estão seus horários de aula agendados para **${studentName}**:\n\n`;
-        schedules.forEach((sch) => {
-            response += `📖 **Curso:** ${sch.nomeCurso}\n`;
-            response += `📌 Situação: ${sch.situacao}\n`;
-            response += `⏰ Horários: **${sch.horarios}**\n\n`;
-        });
-
-        response += `Se precisar de algo mais, escolha outra opção ou digite **Sair**.`;
-        return response;
-    } catch (err) {
-        console.error('Erro ao buscar horários:', err);
-        return `Desculpe, ocorreu um erro ao consultar seus horários de aula. Por favor, tente novamente mais tarde.`;
-    }
-}
-
-// Formatação de data de nascimento para DDMMYYYY
-function formatBirthdate(dateVal) {
-    if (!dateVal) return '';
-    const date = new Date(dateVal);
-    if (isNaN(date.getTime())) return '';
-    const day = String(date.getUTCDate()).padStart(2, '0');
-    const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-    const year = date.getUTCFullYear();
-    return `${day}${month}${year}`;
-}
-
-// Lógica de consulta de Conteúdo Online
-async function processConteudo(hash, session, studentId, studentName) {
-    const query = `
-        SELECT 
-            AM.ID_MODULO,
-            M.DESCRICAO AS MODULO_NOME,
-            MM.DESCRICAO AS MATERIAL_DESCRICAO,
-            MM.LINK AS MATERIAL_LINK,
-            MM.IMAGEM
-        FROM ALUNO_MODULOS AM
-        JOIN MODULOS M ON AM.ID_MODULO = M.ID_MODULO
-        LEFT JOIN MODULOS_MATERIAIS MM ON AM.ID_MODULO = MM.ID_MODULO
-        WHERE AM.ID_ALUNO = ? AND (UPPER(AM.SITUACAO) LIKE '%ANDAMENTO%' OR UPPER(AM.SITUACAO) LIKE '%CURSANDO%' OR AM.SITUACAO IS NULL OR AM.SITUACAO = '' OR AM.SITUACAO = '1')
-    `;
-    
-    try {
-        let rows = await db.execute(hash, query, [studentId]);
-        if (rows.length === 0) {
-            const fallbackQuery = `
-                SELECT 
-                    AM.ID_MODULO,
-                    M.DESCRICAO AS MODULO_NOME,
-                    MM.DESCRICAO AS MATERIAL_DESCRICAO,
-                    MM.LINK AS MATERIAL_LINK,
-                    MM.IMAGEM
-                FROM ALUNO_MODULOS AM
-                JOIN MODULOS M ON AM.ID_MODULO = M.ID_MODULO
-                LEFT JOIN MODULOS_MATERIAIS MM ON AM.ID_MODULO = MM.ID_MODULO
-                WHERE AM.ID_ALUNO = ?
-            `;
-            rows = await db.execute(hash, fallbackQuery, [studentId]);
-        }
-
-        const validRows = rows.filter(r => (r.MATERIAL_LINK && r.MATERIAL_LINK.toString().trim()) || r.IMAGEM);
-        
-        if (validRows.length === 0) {
-            return `Não encontrei nenhum conteúdo online disponível para os módulos do aluno **${studentName}**. 📚\n\nSe precisar de algo mais, escolha outra opção ou digite **Sair**.`;
-        }
-        
-        let response = `Aqui está o conteúdo online do seu módulo em andamento, **${studentName}**:\n\n`;
-        const modules = {};
-        validRows.forEach(row => {
-            const modNome = row.MODULO_NOME ? row.MODULO_NOME.toString().trim() : 'Módulo';
-            if (!modules[modNome]) {
-                modules[modNome] = [];
-            }
-            
-            // Corrige o link se necessário
-            let rawLink = row.MATERIAL_LINK ? row.MATERIAL_LINK.toString().trim() : '';
-            if (rawLink && !/^https?:\/\//i.test(rawLink)) {
-                rawLink = 'https://' + rawLink;
-            }
-
-            // Processa imagem se houver
-            let imageTag = '';
-            if (row.IMAGEM && Buffer.isBuffer(row.IMAGEM) && row.IMAGEM.length > 0) {
-                const base64 = row.IMAGEM.toString('base64');
-                imageTag = `<img src="data:image/png;base64,${base64}" style="max-width: 64px; max-height: 64px; object-fit: contain; border-radius: 8px; margin-top: 8px; display: block;" />`;
-            }
-
-            modules[modNome].push({
-                desc: row.MATERIAL_DESCRICAO ? row.MATERIAL_DESCRICAO.toString().trim() : 'Material',
-                link: rawLink,
-                imageTag: imageTag
-            });
-        });
-        
-        Object.keys(modules).forEach(modName => {
-            response += `📖 **Módulo: ${modName}**\n`;
-            modules[modName].forEach(mat => {
-                if (mat.link) {
-                    response += `   🔗 [${mat.desc}](${mat.link})\n`;
-                } else {
-                    response += `   📄 ${mat.desc} (Sem link disponível)\n`;
-                }
-                if (mat.imageTag) {
-                    response += `   ${mat.imageTag}\n`;
-                }
-            });
-            response += `\n`;
-        });
-        
-        response += `Se precisar de algo mais, escolha outra opção ou digite **Sair**.`;
-        return response;
-    } catch (err) {
-        console.error('Erro ao buscar conteúdo online:', err);
-        return `Desculpe, ocorreu um erro ao consultar os materiais online. Por favor, tente novamente mais tarde.`;
-    }
-}
-
-// Lógica de consulta de Integração de Plataforma Online
-async function processPlataforma(hash, session, studentId, studentName) {
-    const queryParam = `SELECT INTEGRA_EVOLUA, INTEGRA_OM_EAD, INTEGRA_GILLIS, DKAPP FROM PARAMETROS`;
-    
-    try {
-        const paramsRow = await db.execute(hash, queryParam);
-        if (paramsRow.length === 0) {
-            return `**${studentName}**, não consegui consultar seus dados de acesso. Entre em contato com a escola para verificar.`;
-        }
-        
-        const params = paramsRow[0];
-        const isEvolua = params.INTEGRA_EVOLUA && params.INTEGRA_EVOLUA.toString().trim().toUpperCase() === 'S';
-        const isOmEad = params.INTEGRA_OM_EAD && params.INTEGRA_OM_EAD.toString().trim().toUpperCase() === 'S';
-        const isGillis = params.INTEGRA_GILLIS && params.INTEGRA_GILLIS.toString().trim().toUpperCase() === 'S';
-        const isDkApp = params.DKAPP && params.DKAPP.toString().trim().toUpperCase() === 'S';
-        
-        if (!isEvolua && !isOmEad && !isGillis && !isDkApp) {
-            return `**${studentName}**, não consegui consultar seus dados de acesso. Entre em contato com a escola para verificar.`;
-        }
-        
-        // Obter os horários de aula do aluno para anexar na resposta
-        // LISTANDO APENAS OS HORÁRIOS DA MATRÍCULA QUE POSSUIR OM_EAD_ENVIADO, OU GILLIS_ENVIADO, OU EVOLUA_ID_TRILHA NÃO NULOS
-        let schedulesText = 'Sem horários agendados cadastrados.';
-        try {
-            const queryCursos = `
-                SELECT DISTINCT
-                    AC.ID_ALUNO_CURSO, AC.AULA_TIPO, AC.ID_TURMA,
-                    P.NOME AS PACOTE_NOME, T.NOME AS TURMA_NOME
-                FROM ALUNOS_CURSOS AC
-                LEFT JOIN PACOTES P ON AC.ID_PACOTE = P.ID_PACOTE
-                LEFT JOIN TURMAS T ON AC.ID_TURMA = T.ID_TURMA
-                WHERE AC.ID_ALUNO = ? 
-                  AND AC.SITUACAO NOT IN ('Cancelado', 'Concluído', 'Acordo Cancelamento')
-                  AND (
-                     AC.EVOLUA_ID_TRILHA IS NOT NULL
-                     OR EXISTS (
-                         SELECT 1 FROM ALUNO_MODULOS AM 
-                         WHERE AM.ID_ALUNO_CURSO = AC.ID_ALUNO_CURSO 
-                           AND (AM.OM_EAD_ENVIADO IS NOT NULL OR AM.GILLIS_ENVIADO IS NOT NULL)
-                     )
-                  )
-            `;
-
-            const cursos = await db.execute(hash, queryCursos, [studentId]);
-            if (cursos.length > 0) {
-                const promises = cursos.map(async (curso) => {
-                    const queryHorarios = `
-                        select 
-                        cast(list(trim(H.DIA)||' das '||H.HORARIO, ', ') as varchar(2000)) as HORARIOS
-                        from SPHORARIOS_ALUNO_CURSO('N', ?, ?, ?) H
-                        left join HORARIOS_FUNCIONAMENTO HF on(H.ID_HORARIO = HF.ID_HORARIOS_FUNCIONAMENTO)
-                        left join HORARIOS_CADASTRO HC on(HF.ID_HORARIO=HC.ID_HORARIO)
-                    `;
-                    const hResult = await db.execute(hash, queryHorarios, [curso.ID_ALUNO_CURSO, curso.AULA_TIPO, curso.ID_TURMA]);
-                    let h = 'Sem horário agendado';
-                    if (hResult.length > 0 && hResult[0].HORARIOS) {
-                        h = hResult[0].HORARIOS.toString().trim();
-                    }
-                    const cNome = (curso.PACOTE_NOME || curso.TURMA_NOME || 'Curso').toString().trim();
-                    return `• **${cNome}**: ${h}`;
-                });
-                const schedulesArr = await Promise.all(promises);
-                schedulesText = schedulesArr.join('\n');
-            } else {
-                schedulesText = 'Sem horários vinculados para integração de plataforma.';
-            }
-        } catch (errSch) {
-            console.error('Erro ao obter horários ', errSch);
-        }
-
-        if (isDkApp) {
-            const config = (await ConfigService.getSchoolConfig(hash)) || {};
-            const portalUrl = config.portal_aluno_link || 'https://portal.dksoft.com.br/';
-            
-            const matricula = session.student.matricula ? session.student.matricula.trim() : 'Não cadastrada';
-            
-            let response = `Use os dados abaixo para acessar o Portal do Aluno, **${studentName}**:\n\n`;
-            response += `💻 **Portal do Aluno**\n`;
-            response += `🔗 Link: **[${portalUrl.replace(/^https?:\/\//i, '')}](${portalUrl})**\n`;
-            response += `👤 Login: \`${matricula}\`\n`;
-            response += `🔑 Senha: \`Ano do seu nascimento\`\n\n`;
-            
-            if (isEvolua || isOmEad || isGillis) {
-                response += `⏰ **Seus Horários de Aula na Plataforma:**\n${schedulesText}\n\n`;
-            }
-            
-            response += `Se precisar de algo mais, escolha outra opção ou digite **Sair**.`;
-            return response;
-        }
-
-        const email = session.student.email || 'E-mail não cadastrado';
-        const senha = formatBirthdate(session.student.dataNascimento) || 'Data de nascimento não cadastrada';
-        const omEadId = session.student.omEadId || 'Entre em contato com a escola para verificar';
-        
-        let response = `Aqui estão seus dados de acesso, **${studentName}**:\n\n`;
-        
-        if (isEvolua) {
-            response += `💻 **Plataforma Evolua Educação**\n`;
-            response += `🔗 Link: **[app2.evoluaeducacao.com.br](https://app2.evoluaeducacao.com.br)**\n`;
-            response += `👤 Usuário: \`${email}\`\n`;
-            response += `🔑 Senha: \`${senha}\`\n\n`;
-        }
-        
-        if (isOmEad) {
-            response += `💻 **Plataforma Ouro Moderno EAD**\n`;
-            response += `🔗 Link: **[meuappdecursos.com.br](https://meuappdecursos.com.br/index.php)**\n`;
-            response += `👤 Usuário: \`${omEadId}\`\n`;
-            response += `🔑 Senha: \`Se for seu primeiro acesso, é sua data de nascimento completa. Ex: ${senha}\`\n\n`;
-        }
-        
-        if (isGillis) {
-            let gillisUrl = 'https://portal.gillis.com.br'; // fallback
-            try {
-                const gillisParam = await db.execute(hash, 'SELECT FIRST 1 URL FROM GILLIS_PARAMETROS');
-                if (gillisParam.length > 0 && gillisParam[0].URL) {
-                    const rawUrl = gillisParam[0].URL.toString().trim();
-                    const match = rawUrl.match(/^(https?:\/\/[^\/]*\.com\.br)/i);
-                    gillisUrl = match ? match[1] : rawUrl;
-                }
-            } catch (errG) {
-                console.error('Erro ao buscar URL do Gillis:', errG);
-            }
-            
-            response += `💻 **Plataforma Gillis**\n`;
-            response += `🔗 Link: **[${gillisUrl.replace(/^https?:\/\//i, '')}](${gillisUrl})**\n`;
-            response += `👤 Usuário: \`${email}\`\n`;
-            response += `🔑 Senha: \`${senha}\`\n\n`;
-        }
-        
-        response += `⏰ **Seus Horários de Aula na Plataforma:**\n${schedulesText}\n\n`;
-        response += `Se precisar de algo mais, escolha outra opção ou digite **Sair**.`;
-        return response;
-    } catch (err) {
-        console.error('Erro ao processar integrações de plataforma:', err);
-        return `Ocorreu um erro ao consultar a integração. Por favor, tente novamente mais tarde.`;
-    }
-}
-// Preenche as informações extras de conteúdo online e integrações do aluno na sessão
-async function fillStudentSessionData(hash, session) {
-    if (!session.student) return;
-    
-    // 1. Verificar se possui conteúdo online
-    session.hasOnlineContent = false;
-    try {
-        const queryContent = `
-            SELECT COUNT(*) AS CNT 
-            FROM ALUNO_MODULOS AM 
-            JOIN MODULOS_MATERIAIS MM ON AM.ID_MODULO = MM.ID_MODULO 
-            WHERE AM.ID_ALUNO = ? AND AM.SITUACAO = 'Em Andamento'
-        `;
-        const contentResult = await db.execute(hash, queryContent, [session.student.id]);
-        if (contentResult.length > 0 && contentResult[0].CNT > 0) {
-            session.hasOnlineContent = true;
-        }
-    } catch (err) {
-        console.error('Erro ao verificar se possui conteúdo online:', err);
-    }
-
-    // 2. Verificar se possui integração ativa
-    session.hasActiveIntegration = false;
-    try {
-        const queryParam = `SELECT INTEGRA_EVOLUA, INTEGRA_OM_EAD, INTEGRA_GILLIS FROM PARAMETROS`;
-        const paramsRow = await db.execute(hash, queryParam);
-        if (paramsRow.length > 0) {
-            const params = paramsRow[0];
-            const isEvolua = params.INTEGRA_EVOLUA && params.INTEGRA_EVOLUA.toString().trim().toUpperCase() === 'S';
-            const isOmEad = params.INTEGRA_OM_EAD && params.INTEGRA_OM_EAD.toString().trim().toUpperCase() === 'S';
-            const isGillis = params.INTEGRA_GILLIS && params.INTEGRA_GILLIS.toString().trim().toUpperCase() === 'S';
-            if (isEvolua || isOmEad || isGillis) {
-                session.hasActiveIntegration = true;
+        const config = await ConfigService.getSchoolConfig(hash);
+        const apiToken = (targetSchool && targetSchool.api_token) || (config && (config.api_token || config.api_keys)) || process.env.DKSOFT_API_TOKEN;
+        if (apiToken) {
+            const aluno = await DKSoftApiService.getAlunoPorId(apiToken, studentId);
+            if (aluno && aluno.situacao) {
+                return aluno.situacao.trim();
             }
         }
     } catch (err) {
-        console.error('Erro ao verificar integrações:', err);
-    }
-}
-
-// Obtem a situacao atual do aluno no banco de dados
-async function getStudentStatus(hash, studentId) {
-    try {
-        const rows = await db.execute(hash, 'SELECT SITUACAO FROM ALUNOS WHERE ID_ALUNO = ?', [studentId]);
-        if (rows.length > 0) {
-            return rows[0].SITUACAO ? rows[0].SITUACAO.toString().trim() : '';
-        }
-    } catch (err) {
-        console.error('Erro ao verificar status do aluno:', err);
+        console.error('Erro ao verificar status do aluno via API:', err.message);
     }
     return '';
 }
 
-// Lógica de seleção de curso para visualização de boletim
-async function handleBoletimCourseSelection(hash, session) {
-    const coursesQuery = `
-        SELECT 
-            AC.ID_ALUNO_CURSO, AC.SITUACAO, AC.DATA_INICIAL, AC.PREVISAO_TERMINO, AC.DATA_TERMINO, AC.CONTRATO,
-            P.NOME AS PACOTE_NOME, T.NOME AS TURMA_NOME
-        FROM ALUNOS_CURSOS AC
-        LEFT JOIN PACOTES P ON AC.ID_PACOTE = P.ID_PACOTE
-        LEFT JOIN TURMAS T ON AC.ID_TURMA = T.ID_TURMA
-        WHERE AC.ID_ALUNO = ? 
-          AND (AC.SITUACAO IS NULL OR TRIM(AC.SITUACAO) NOT IN ('Cancelado', 'Acordo Cancelamento'))
-        ORDER BY AC.CONTRATO ASC
-    `;
+// Exibe as notas do curso selecionado via API DKSOFT
+async function showBoletimForCourse(targetHash, session, selectedCourse) {
     try {
-        const courses = await db.execute(hash, coursesQuery, [session.student.id]);
-        if (courses.length === 0) {
+        const config = (await ConfigService.getSchoolConfig(targetHash)) || {};
+        const apiToken = (session && session.targetSchool && session.targetSchool.api_token) || config.api_token || config.api_keys || process.env.DKSOFT_API_TOKEN;
+
+        const todasProvas = await DKSoftApiService.getProvasAluno(apiToken, session.student.id);
+
+        const matriculaStr = selectedCourse.dataMatricula ? ` | Matrícula: ${formatDate(selectedCourse.dataMatricula)}` : '';
+        let responseText = `📖 **Curso:** ${selectedCourse.nome}\n`;
+        responseText += `📄 Contrato: ${selectedCourse.contrato}${matriculaStr}\n\n`;
+
+        // Filtra provas vinculadas a este curso (id_aluno_curso)
+        const provasCurso = (todasProvas || []).filter(p => String(p.id_aluno_curso) === String(selectedCourse.id));
+
+        if (provasCurso.length === 0) {
+            responseText += `Nenhuma nota de avaliação registrada para este curso. 📖`;
+        } else {
+            responseText += `📝 **Notas das Avaliações:**\n`;
+            provasCurso.forEach(p => {
+                const provaNome = p.prova_nome || p.prova || 'Avaliação';
+                const notaStr = (p.nota !== null && p.nota !== undefined) ? String(p.nota) : 'Sem Nota';
+                const dataStr = p.data ? ` (${formatDate(p.data)})` : '';
+                const moduloStr = p.modulo ? ` [${p.modulo}]` : '';
+                responseText += `• **${provaNome}${moduloStr}**: ${notaStr}${dataStr}\n`;
+            });
+        }
+
+        session.step = 'WELCOME';
+        const greetingHash = (session && session.hash) || targetHash;
+        const greeting = await getGreetingMessage(greetingHash, session.student.id, session.student.nome);
+
+        responseText += `\n\nSe precisar de algo mais, escolha outra opção ou digite **Sair**.`;
+
+        return {
+            response: responseText,
+            options: greeting.options,
+            isIdentified: true
+        };
+    } catch (err) {
+        console.error('Erro ao buscar notas do boletim via API:', err);
+        session.step = 'WELCOME';
+        const greetingHash = (session && session.hash) || targetHash;
+        const greeting = await getGreetingMessage(greetingHash, session.student.id, session.student.nome);
+        return {
+            response: 'Erro ao consultar boletim via API. Por favor, tente novamente.',
+            options: greeting.options,
+            isIdentified: true
+        };
+    }
+}
+
+// Lógica de seleção de curso para visualização de boletim via API DKSOFT
+async function handleBoletimCourseSelection(hash, session) {
+    try {
+        const config = (await ConfigService.getSchoolConfig(hash)) || {};
+        const apiToken = (session && session.targetSchool && session.targetSchool.api_token) || config.api_token || config.api_keys || process.env.DKSOFT_API_TOKEN;
+        const greetingHash = (session && session.hash) || hash;
+
+        if (!apiToken) {
             session.step = 'WELCOME';
-            const greeting = await getGreetingMessage(hash, session.student.id, session.student.nome);
+            const greeting = await getGreetingMessage(greetingHash, session.student.id, session.student.nome);
+            return {
+                response: 'Esta escola ainda não possui o Token da API DKSOFT configurado no painel administrativo.',
+                options: greeting.options,
+                isIdentified: true
+            };
+        }
+
+        const cursos = await DKSoftApiService.getCursosAluno(apiToken, session.student.id);
+        const cursosAtivos = (cursos || []).filter(c => {
+            const sit = (c.situacao || '').toString().trim().toLowerCase();
+            return sit !== 'cancelado' && sit !== 'acordo cancelamento';
+        });
+
+        if (cursosAtivos.length === 0) {
+            session.step = 'WELCOME';
+            const greeting = await getGreetingMessage(greetingHash, session.student.id, session.student.nome);
             return {
                 response: `Não encontrei nenhum curso ativo ou concluído cadastrado para **${session.student.nome}**.`,
                 options: greeting.options,
@@ -991,15 +665,18 @@ async function handleBoletimCourseSelection(hash, session) {
             };
         }
 
-        session.courses = courses.map(c => ({
-            id: c.ID_ALUNO_CURSO,
-            situacao: c.SITUACAO ? c.SITUACAO.toString().trim() : '',
-            contrato: c.CONTRATO ? c.CONTRATO.toString().trim() : 'Sem Contrato',
-            dataInicial: c.DATA_INICIAL,
-            previsaoTermino: c.PREVISAO_TERMINO,
-            dataTermino: c.DATA_TERMINO,
-            nome: (c.PACOTE_NOME || c.TURMA_NOME || 'Curso').toString().trim()
+        session.courses = cursosAtivos.map(c => ({
+            id: c.id_aluno_curso,
+            nome: (c.pacote || 'Curso').toString().trim(),
+            contrato: (c.contrato || 'Sem Contrato').toString().trim(),
+            situacao: (c.situacao || 'Ativo').toString().trim(),
+            dataMatricula: c.data_matricula
         }));
+
+        // Se houver apenas 1 curso ativo, exibe diretamente o boletim desse curso!
+        if (session.courses.length === 1) {
+            return await showBoletimForCourse(hash, session, session.courses[0]);
+        }
 
         session.step = 'AWAITING_COURSE_SELECTION';
 
@@ -1020,11 +697,12 @@ async function handleBoletimCourseSelection(hash, session) {
             isIdentified: true
         };
     } catch (err) {
-        console.error('Erro ao buscar cursos do aluno para boletim:', err);
+        console.error('Erro ao buscar cursos do aluno para boletim via API:', err);
         session.step = 'WELCOME';
-        const greeting = await getGreetingMessage(hash, session.student.id, session.student.nome);
+        const greetingHash = (session && session.hash) || hash;
+        const greeting = await getGreetingMessage(greetingHash, session.student.id, session.student.nome);
         return {
-            response: 'Ocorreu um erro ao buscar seus cursos. Por favor, tente novamente.',
+            response: 'Ocorreu um erro ao buscar seus cursos via API. Por favor, tente novamente.',
             options: greeting.options,
             isIdentified: true
         };
@@ -1065,16 +743,24 @@ async function chatHandler(req, res) {
     session.processingStartedAt = Date.now();
 
     // Sobrescreve res.json para liberar a trava de processamento ao responder e adicionar rodapé de instrução menu
+    const NO_FOOTER_STEPS = [
+        'WELCOME',
+        'AWAITING_IDENTIFICATION',
+        'AWAITING_STUDENT_SELECTION',
+        'AWAITING_UNIT_SELECTION',
+        'ATENDENTE_SCHOOL_SELECTION',
+        'CADASTRO_COURSE_SELECTION',
+        'CADASTRO_SCHOOL_SELECTION'
+    ];
     const originalJson = res.json;
     res.json = function(data) {
         session.isProcessing = false;
-        if (data) {
+        if (data && !data.blocked) {
             const isWhatsApp = req.body && req.body.isWhatsApp;
-            
+            const isNoFooterStep = NO_FOOTER_STEPS.includes(session.step);
+
             if (Array.isArray(data.response)) {
                 if (isWhatsApp) {
-                    const noFooterSteps = ['WELCOME', 'AWAITING_IDENTIFICATION', 'AWAITING_STUDENT_SELECTION', 'AWAITING_UNIT_SELECTION'];
-                    const isNoFooterStep = noFooterSteps.includes(session.step);
                     if (!isNoFooterStep && data.response[0] && !/\bmenu\b/i.test(data.response[0])) {
                         data.response[0] = `${data.response[0].trim()}\n\n💡 *Digite "menu" a qualquer momento para voltar ao menu principal.*`;
                     }
@@ -1084,14 +770,6 @@ async function chatHandler(req, res) {
             }
 
             if (typeof data.response === 'string' && data.response.trim()) {
-                const noFooterSteps = [
-                    'WELCOME',
-                    'AWAITING_IDENTIFICATION',
-                    'AWAITING_STUDENT_SELECTION',
-                    'AWAITING_UNIT_SELECTION'
-                ];
-                const isNoFooterStep = noFooterSteps.includes(session.step);
-
                 if (!isNoFooterStep && !/\bmenu\b/i.test(data.response)) {
                     data.response = `${data.response.trim()}\n\n💡 *Digite "menu" a qualquer momento para voltar ao menu principal.*`;
                 }
@@ -1101,23 +779,40 @@ async function chatHandler(req, res) {
     };
 
     try {
-        // Verifica se a mensalidade está atrasada/bloqueada
-        if (hash) {
+        // Verifica se o chatbot possui configuração ativa e não está bloqueado por inadimplência
+        if (!hash) {
+            return res.json({
+                response: getOfflineMessage('🤖'),
+                options: [],
+                isIdentified: false,
+                blocked: true
+            });
+        }
+
         try {
             const school = await ConfigService.getSchoolConfig(hash);
+            const configured = await isChatbotConfigured(school);
+            if (!school || !configured) {
+                return res.json({
+                    response: getOfflineMessage((school && school.emoji) || '🤖'),
+                    options: [],
+                    isIdentified: false,
+                    blocked: true
+                });
+            }
+
             const paymentStatus = getSchoolPaymentStatus(school);
             if (paymentStatus.blocked) {
                 return res.json({
                     response: paymentStatus.blockedMessage,
                     options: [],
-                    isIdentified: false
+                    isIdentified: false,
+                    blocked: true
                 });
             }
         } catch (err) {
-            console.error('Erro ao verificar pagamento no chatHandler:', err.message);
+            console.error('Erro ao verificar configuração/pagamento no chatHandler:', err.message);
         }
-    }
-
     // Inicializa a sessão se não existir
     if (!sessions[sessionId]) {
         sessions[sessionId] = {
@@ -1137,8 +832,15 @@ async function chatHandler(req, res) {
         session.step = 'WELCOME';
         session.intent = null;
         delete session.targetSchoolHash;
+        delete session.targetSchool;
         delete session.matchingStudents;
         delete session.matchingSchools;
+        delete session.franchiseSchools;
+        delete session.cadastroCourses;
+        delete session.selectedCadastroCourse;
+        delete session.allCadastroSchools;
+        delete session.cadastroIncompleteCourses;
+        delete session.atendenteSchools;
     }
 
     const text = message.trim();
@@ -1151,11 +853,16 @@ async function chatHandler(req, res) {
         session.students = [];
         delete session.matchingStudents;
         delete session.matchingSchools;
+        delete session.franchiseSchools;
+        delete session.cadastroCourses;
+        delete session.selectedCadastroCourse;
+        delete session.allCadastroSchools;
+        delete session.cadastroIncompleteCourses;
+        delete session.atendenteSchools;
         
-        const targetHash = session.targetSchoolHash || session.hash;
         const studentId = session.student ? session.student.id : null;
         const studentNome = session.student ? session.student.nome : null;
-        const greeting = await getGreetingMessage(targetHash, studentId, studentNome);
+        const greeting = await getGreetingMessage(session.hash, studentId, studentNome);
         
         return res.json({ 
             response: greeting.responseText,
@@ -1174,8 +881,15 @@ async function chatHandler(req, res) {
         session.student = null;
         session.justLoggedOut = true;
         delete session.targetSchoolHash;
+        delete session.targetSchool;
         delete session.matchingStudents;
         delete session.matchingSchools;
+        delete session.franchiseSchools;
+        delete session.cadastroCourses;
+        delete session.selectedCadastroCourse;
+        delete session.allCadastroSchools;
+        delete session.cadastroIncompleteCourses;
+        delete session.atendenteSchools;
         
         let schoolEmoji = '🤖';
         try {
@@ -1207,13 +921,15 @@ async function chatHandler(req, res) {
         
         if (hasAtendente && (cleanText === indexAtendente || cleanText.includes('atendente') || cleanText.includes('atendimento') || cleanText.includes('falar') || cleanText.includes('suporte'))) {
             const config = (await ConfigService.getSchoolConfig(session.hash)) || {};
-            const number = config.atendimento_numero ? config.atendimento_numero.replace(/\D/g, '') : '';
+            const rawNum = (session.targetSchool && session.targetSchool.atendimento_numero) || config.atendimento_numero || '';
+            const number = rawNum ? rawNum.replace(/\D/g, '') : '';
             const responseText = number 
                 ? `Clique nesse link para falar com um atendente da escola via whatsapp: [Abrir WhatsApp](https://wa.me/${number})` 
                 : `Desculpe, o número de atendimento não está configurado.`;
             
             session.step = 'WELCOME';
             session.student = null;
+            delete session.targetSchool;
             const greeting = await getGreetingMessage(session.hash, null, null);
             return res.json({
                 response: responseText,
@@ -1228,6 +944,7 @@ async function chatHandler(req, res) {
             session.student = null;
             session.justLoggedOut = true;
             delete session.targetSchoolHash;
+            delete session.targetSchool;
             delete session.matchingStudents;
             delete session.matchingSchools;
             
@@ -1275,13 +992,15 @@ async function chatHandler(req, res) {
         
         if (hasAtendente && (cleanText === indexAtendente || cleanText.includes('atendente') || cleanText.includes('atendimento') || cleanText.includes('falar') || cleanText.includes('suporte'))) {
             const config = (await ConfigService.getSchoolConfig(session.hash)) || {};
-            const number = config.atendimento_numero ? config.atendimento_numero.replace(/\D/g, '') : '';
+            const rawNum = (session.targetSchool && session.targetSchool.atendimento_numero) || config.atendimento_numero || '';
+            const number = rawNum ? rawNum.replace(/\D/g, '') : '';
             const responseText = number 
                 ? `Clique nesse link para falar com um atendente da escola via whatsapp: [Abrir WhatsApp](https://wa.me/${number})` 
                 : `Desculpe, o número de atendimento não está configurado.`;
             
             session.step = 'WELCOME';
             session.student = null;
+            delete session.targetSchool;
             const greeting = await getGreetingMessage(session.hash, null, null);
             return res.json({
                 response: responseText,
@@ -1296,6 +1015,7 @@ async function chatHandler(req, res) {
             session.student = null;
             session.justLoggedOut = true;
             delete session.targetSchoolHash;
+            delete session.targetSchool;
             delete session.matchingStudents;
             delete session.matchingSchools;
             
@@ -1335,6 +1055,130 @@ async function chatHandler(req, res) {
         session.student = null;
     }
 
+    // Tratamento para seleção do curso desejado antes da escolha de escola (cadastro de interessados)
+    if (session.step === 'CADASTRO_COURSE_SELECTION') {
+        const courses = session.cadastroCourses || [];
+        const hasFallbackAllOption = Boolean(session.cadastroIncompleteCourses && session.allCadastroSchools && session.allCadastroSchools.length > 0);
+        const totalSelectable = courses.length + (hasFallbackAllOption ? 1 : 0);
+        const indexOther = hasFallbackAllOption ? String(courses.length + 1) : null;
+        const indexSair = String(totalSelectable + 1);
+
+        const choice = parseInt(text);
+        if (hasFallbackAllOption && (String(choice) === indexOther || cleanText.includes('outro') || cleanText.includes('todas'))) {
+            const allSchools = session.allCadastroSchools || [];
+            session.step = 'CADASTRO_SCHOOL_SELECTION';
+            session.franchiseSchools = allSchools;
+            delete session.selectedCadastroCourse;
+            delete session.cadastroCourses;
+            delete session.cadastroIncompleteCourses;
+
+            const schoolPrompt = buildCadastroSchoolPrompt(allSchools);
+            session.availableOptions = schoolPrompt.options;
+            return res.json({
+                response: schoolPrompt.responseText,
+                options: schoolPrompt.options,
+                isIdentified: false,
+                redirectUrl: null
+            });
+        }
+
+        let selectedCourse = null;
+        if (!isNaN(choice) && choice >= 1 && choice <= courses.length) {
+            selectedCourse = courses[choice - 1];
+        }
+        if (!selectedCourse) {
+            const normalizedInput = normalizeCourseKey(text);
+            if (normalizedInput) {
+                selectedCourse = courses.find(c => c.key === normalizedInput) ||
+                    courses.find(c => c.key.includes(normalizedInput) || normalizedInput.includes(c.key));
+            }
+        }
+
+        if (selectedCourse) {
+            const matchingSchools = selectedCourse.schools || [];
+            if (matchingSchools.length === 1) {
+                return await sendCadastroResult(res, session, matchingSchools[0], selectedCourse.name);
+            }
+
+            if (matchingSchools.length > 1) {
+                session.step = 'CADASTRO_SCHOOL_SELECTION';
+                session.franchiseSchools = matchingSchools;
+                session.selectedCadastroCourse = selectedCourse.name;
+                delete session.cadastroCourses;
+                delete session.allCadastroSchools;
+                delete session.cadastroIncompleteCourses;
+
+                const schoolPrompt = buildCadastroSchoolPrompt(
+                    matchingSchools,
+                    `O curso **${selectedCourse.name}** está disponível nas seguintes unidades. Selecione a escola de sua preferência:\n\n`
+                );
+                session.availableOptions = schoolPrompt.options;
+                return res.json({
+                    response: schoolPrompt.responseText,
+                    options: schoolPrompt.options,
+                    isIdentified: false,
+                    redirectUrl: null
+                });
+            }
+        }
+
+        if (cleanText === indexSair || cleanText === 'sair' || cleanText === 'limpar' || cleanText === 'novo') {
+            session.step = 'WELCOME';
+            session.student = null;
+            session.justLoggedOut = true;
+            delete session.franchiseSchools;
+            delete session.cadastroCourses;
+            delete session.selectedCadastroCourse;
+            delete session.allCadastroSchools;
+            delete session.cadastroIncompleteCourses;
+            delete session.availableOptions;
+
+            let schoolEmoji = '🤖';
+            try {
+                const config = await ConfigService.getSchoolConfig(session.hash);
+                if (config && config.emoji) schoolEmoji = config.emoji;
+            } catch (errEmoji) {}
+
+            const goodbyeText = `👋 Até logo, se precisar de algo é só me mandar mensagem! ${schoolEmoji}`;
+            const greeting = await getGreetingMessage(session.hash, null, null);
+            return res.json({
+                response: goodbyeText,
+                options: greeting.options,
+                isIdentified: false
+            });
+        }
+
+        if (cleanText === 'menu') {
+            session.step = 'WELCOME';
+            session.student = null;
+            delete session.franchiseSchools;
+            delete session.cadastroCourses;
+            delete session.selectedCadastroCourse;
+            delete session.allCadastroSchools;
+            delete session.cadastroIncompleteCourses;
+            delete session.availableOptions;
+            const greeting = await getGreetingMessage(session.hash, null, null);
+            return res.json({
+                response: greeting.responseText,
+                options: greeting.options,
+                isIdentified: false
+            });
+        }
+
+        const retryPrompt = buildCadastroCoursePrompt(
+            courses,
+            hasFallbackAllOption,
+            'Opção inválida. Selecione o curso que você tem interesse em conhecer:\n\n'
+        );
+        session.availableOptions = retryPrompt.options;
+        return res.json({
+            response: retryPrompt.responseText,
+            options: retryPrompt.options,
+            isIdentified: false,
+            redirectUrl: null
+        });
+    }
+
     // Tratamento para seleção de escola da franquia para cadastro de interessados
     if (session.step === 'CADASTRO_SCHOOL_SELECTION') {
         const schools = session.franchiseSchools || [];
@@ -1357,46 +1201,7 @@ async function chatHandler(req, res) {
         }
 
         if (selectedSchool) {
-            const schoolHash = selectedSchool.hash;
-            const schoolConfig = await ConfigService.getSchoolConfig(schoolHash);
-
-            session.step = 'WELCOME';
-            session.student = null;
-            delete session.franchiseSchools;
-            delete session.availableOptions;
-
-            const greeting = await getGreetingMessage(session.hash);
-
-            const redirectUrl = schoolConfig.cadastro_interessados_link && schoolConfig.cadastro_interessados_link.toString().trim() !== ''
-                ? formatUrl(schoolConfig.cadastro_interessados_link.toString())
-                : null;
-
-            if (redirectUrl) {
-                return res.json({
-                    response: `Clique no link a seguir para se cadastrar na unidade **${selectedSchool.nome_fantasia}**:\n[Quero conhecer os cursos](${redirectUrl})\n\nEm breve um atendente retornará o contato 😉`,
-                    options: greeting.options,
-                    isIdentified: false,
-                    redirectUrl: null
-                });
-            } else {
-                const atendNumber = schoolConfig.atendimento_numero ? schoolConfig.atendimento_numero.toString().trim() : '';
-                if (atendNumber) {
-                    const number = atendNumber.replace(/\D/g, '');
-                    return res.json({
-                        response: `Para conhecer os cursos na unidade **${selectedSchool.nome_fantasia}**, entre em contato via WhatsApp:\n[Abrir WhatsApp](https://wa.me/${number})`,
-                        options: greeting.options,
-                        isIdentified: false,
-                        redirectUrl: null
-                    });
-                } else {
-                    return res.json({
-                        response: `Por favor, entre em contato direto com a unidade **${selectedSchool.nome_fantasia}** para mais informações sobre os cursos.`,
-                        options: greeting.options,
-                        isIdentified: false,
-                        redirectUrl: null
-                    });
-                }
-            }
+            return await sendCadastroResult(res, session, selectedSchool, session.selectedCadastroCourse || null);
         }
 
         // Se escolheu Sair
@@ -1405,6 +1210,10 @@ async function chatHandler(req, res) {
             session.student = null;
             session.justLoggedOut = true;
             delete session.franchiseSchools;
+            delete session.cadastroCourses;
+            delete session.selectedCadastroCourse;
+            delete session.allCadastroSchools;
+            delete session.cadastroIncompleteCourses;
             delete session.availableOptions;
 
             let schoolEmoji = '🤖';
@@ -1428,6 +1237,10 @@ async function chatHandler(req, res) {
             session.step = 'WELCOME';
             session.student = null;
             delete session.franchiseSchools;
+            delete session.cadastroCourses;
+            delete session.selectedCadastroCourse;
+            delete session.allCadastroSchools;
+            delete session.cadastroIncompleteCourses;
             delete session.availableOptions;
             const greeting = await getGreetingMessage(session.hash, null, null);
             return res.json({
@@ -1438,38 +1251,119 @@ async function chatHandler(req, res) {
         }
 
         // Se digitou qualquer outra coisa inválida, repete a pergunta
-        let responseText = "Opção inválida. Selecione a escola que deseja conhecer os cursos:\n\n";
+        const retryPrompt = buildCadastroSchoolPrompt(
+            schools,
+            'Opção inválida. Selecione a escola que deseja conhecer os cursos:\n\n'
+        );
+        session.availableOptions = retryPrompt.options;
+
+        return res.json({
+            response: retryPrompt.responseText,
+            options: retryPrompt.options,
+            isIdentified: false,
+            redirectUrl: null
+        });
+    }
+
+    // Tratamento para seleção de escola da franquia ao falar com atendente via WhatsApp
+    if (session.step === 'ATENDENTE_SCHOOL_SELECTION') {
+        const schools = session.atendenteSchools || [];
+        const indexSair = String(schools.length + 1);
+
+        const choice = parseInt(text);
+        let selectedSchool = null;
+        if (!isNaN(choice) && choice >= 1 && choice <= schools.length) {
+            selectedSchool = schools[choice - 1];
+        }
+
+        if (!selectedSchool) {
+            const cleanTextLower = cleanText.trim();
+            selectedSchool = schools.find(s => {
+                const nameLower = s.nome_fantasia.toLowerCase();
+                return cleanTextLower.includes(nameLower) || nameLower.includes(cleanTextLower);
+            });
+        }
+
+        if (selectedSchool) {
+            session.step = 'WELCOME';
+            delete session.atendenteSchools;
+            delete session.availableOptions;
+
+            const greeting = await getGreetingMessage(session.hash, session.student ? session.student.id : null, session.student ? session.student.nome : null);
+            const number = selectedSchool.atendimento_numero ? selectedSchool.atendimento_numero.replace(/\D/g, '') : '';
+            const responseText = number
+                ? `Clique nesse link para falar com um atendente da unidade **${selectedSchool.nome_fantasia}** via whatsapp:\n[Abrir WhatsApp](https://wa.me/${number})`
+                : `Desculpe, o número de atendimento desta unidade não está configurado.`;
+
+            return res.json({
+                response: responseText,
+                options: greeting.options,
+                isIdentified: !!session.student
+            });
+        }
+
+        if (cleanText === indexSair || cleanText === 'sair' || cleanText === 'limpar' || cleanText === 'novo') {
+            session.step = 'WELCOME';
+            session.student = null;
+            session.justLoggedOut = true;
+            delete session.targetSchoolHash;
+            delete session.targetSchool;
+            delete session.atendenteSchools;
+            delete session.availableOptions;
+
+            let schoolEmoji = '🤖';
+            try {
+                const config = await ConfigService.getSchoolConfig(session.hash);
+                if (config && config.emoji) schoolEmoji = config.emoji;
+            } catch (errEmoji) {}
+
+            const goodbyeText = `👋 Até logo, se precisar de algo é só me mandar mensagem! ${schoolEmoji}`;
+            const greeting = await getGreetingMessage(session.hash, null, null);
+            return res.json({
+                response: goodbyeText,
+                options: greeting.options,
+                isIdentified: false
+            });
+        }
+
+        if (cleanText === 'menu') {
+            session.step = 'WELCOME';
+            delete session.atendenteSchools;
+            delete session.availableOptions;
+            const greeting = await getGreetingMessage(session.hash, session.student ? session.student.id : null, session.student ? session.student.nome : null);
+            return res.json({
+                response: greeting.responseText,
+                options: greeting.options,
+                isIdentified: !!session.student
+            });
+        }
+
+        let responseText = "Opção inválida. Selecione a unidade para falar com um atendente:\n\n";
         schools.forEach((s, idx) => {
             responseText += `${idx + 1} - **${s.nome_fantasia}**\n`;
         });
-
-        const schoolOptions = schools.map((s, idx) => ({
-            id: `cadastro_school_${s.hash}`,
+        const schoolOptions = schools.map(s => ({
+            id: `atendente_school_${s.schoolKey || s.hash}`,
             label: s.nome_fantasia,
             url: null
         }));
-        schoolOptions.push({
-            id: 'sair',
-            label: 'Sair',
-            url: null
-        });
+        schoolOptions.push({ id: 'sair', label: 'Sair', url: null });
         responseText += `\n${schools.length + 1} - **Sair**`;
         responseText += "\n\nDigite a opção desejada👇";
 
         return res.json({
             response: responseText,
             options: schoolOptions,
-            isIdentified: false,
-            redirectUrl: null
+            isIdentified: !!session.student
         });
     }
 
     // Real-time status check
     if (session.student) {
         const targetHash = session.targetSchoolHash || session.hash;
-        const status = await getStudentStatus(targetHash, session.student.id);
+        const status = await getStudentStatus(targetHash, session.student.id, session.targetSchool);
         if (status === 'B') {
-            const blocked = await getBlockedResponse(targetHash);
+            const blocked = await getBlockedResponse(targetHash, session.targetSchool);
             session.student = null;
             session.step = 'BLOCKED_REDIRECT';
             session.availableOptions = blocked.options;
@@ -1478,6 +1372,7 @@ async function chatHandler(req, res) {
             session.student = null;
             session.step = 'WELCOME';
             delete session.targetSchoolHash;
+            delete session.targetSchool;
             return res.json({
                 response: "Não localizei o cadastro",
                 options: [],
@@ -1505,14 +1400,8 @@ async function chatHandler(req, res) {
             selectedOption = options.find(opt => {
                 if (opt.id === 'financeiro') {
                     return cleanText.includes('financeiro') || cleanText.includes('boleto') || cleanText.includes('parcela') || cleanText.includes('mensalidade') || cleanText.includes('carnê') || cleanText.includes('carne') || cleanText.includes('pix');
-                } else if (opt.id === 'horarios') {
-                    return cleanText.includes('horario') || cleanText.includes('horários') || cleanText.includes('aula') || cleanText.includes('dia');
                 } else if (opt.id === 'boletim') {
                     return cleanText.includes('boletim') || cleanText.includes('nota') || cleanText.includes('notas') || cleanText.includes('prova') || cleanText.includes('grade');
-                } else if (opt.id === 'plataforma') {
-                    return cleanText.includes('plataforma') || cleanText.includes('acesso') || cleanText.includes('login') || cleanText.includes('senha') || cleanText.includes('portal') || cleanText.includes('evolua') || cleanText.includes('ouro') || cleanText.includes('gillis') || cleanText.includes('app');
-                } else if (opt.id === 'conteudo') {
-                    return cleanText.includes('conteudo') || cleanText.includes('conteúdo') || cleanText.includes('material') || cleanText.includes('pdf') || cleanText.includes('vídeo') || cleanText.includes('video') || cleanText.includes('online');
                 } else if (opt.id === 'validador') {
                     return cleanText.includes('validador') || cleanText.includes('validação') || cleanText.includes('validacao') || cleanText.includes('certificado') || cleanText.includes('comprovação') || cleanText.includes('comprovacao');
                 } else if (opt.id === 'atendente') {
@@ -1544,24 +1433,6 @@ async function chatHandler(req, res) {
                         isIdentified: false
                     });
                 }
-            } else if (selectedOption.id === 'horarios') {
-                session.intent = 'horarios';
-                if (session.student) {
-                    const responseText = await processHorarios(targetHash, session, session.student.id, session.student.nome);
-                    const greeting = await getGreetingMessage(targetHash, session.student.id, session.student.nome);
-                    return res.json({ 
-                        response: responseText,
-                        options: greeting.options,
-                        isIdentified: true
-                    });
-                } else {
-                    session.step = 'AWAITING_IDENTIFICATION';
-                    return res.json({ 
-                        response: 'Perfeito! Vou verificar seus horários. Por favor digite o **CPF** ou o **E-mail** (do aluno ou responsável) para começar.',
-                        options: [],
-                        isIdentified: false
-                    });
-                }
             } else if (selectedOption.id === 'boletim') {
                 session.intent = 'boletim';
                 if (session.student) {
@@ -1574,45 +1445,9 @@ async function chatHandler(req, res) {
                         isIdentified: false
                     });
                 }
-            } else if (selectedOption.id === 'plataforma') {
-                session.intent = 'plataforma';
-                if (session.student) {
-                    const responseText = await processPlataforma(targetHash, session, session.student.id, session.student.nome);
-                    const greeting = await getGreetingMessage(targetHash, session.student.id, session.student.nome);
-                    return res.json({ 
-                        response: responseText,
-                        options: greeting.options,
-                        isIdentified: true
-                    });
-                } else {
-                    session.step = 'AWAITING_IDENTIFICATION';
-                    return res.json({ 
-                        response: 'Maravilha! Vou consultar seu login e senha de acesso para a plataforma de aulas. \n\n Por favor digite o **CPF** ou o **E-mail** (do aluno ou responsável) para começar.',
-                        options: [],
-                        isIdentified: false
-                    });
-                }
-            } else if (selectedOption.id === 'conteudo') {
-                session.intent = 'conteudo';
-                if (session.student) {
-                    const responseText = await processConteudo(targetHash, session, session.student.id, session.student.nome);
-                    const greeting = await getGreetingMessage(targetHash, session.student.id, session.student.nome);
-                    return res.json({ 
-                        response: responseText,
-                        options: greeting.options,
-                        isIdentified: true
-                    });
-                } else {
-                    session.step = 'AWAITING_IDENTIFICATION';
-                    return res.json({ 
-                        response: 'Excelente! Vou verificar seu conteúdo online em andamento. Por favor digite o **CPF** ou o **E-mail** (do aluno ou responsável) para começar.',
-                        options: [],
-                        isIdentified: false
-                    });
-                }
             } else if (selectedOption.id === 'validador') {
                 const config = (await ConfigService.getSchoolConfig(session.hash)) || {};
-                const link = config.validador_certificado_link || 'https://suportedksoft.com.br/certificado/';
+                const link = formatUrl((config.validador_certificado_link && config.validador_certificado_link.trim()) || 'https://suportedksoft.com.br/certificado/');
                 const greeting = await getGreetingMessage(session.hash, session.student ? session.student.id : null, session.student ? session.student.nome : null);
                 return res.json({
                     response: `Clique no link a seguir para validar seu certificado:\n[Validador de certificado](${link})`,
@@ -1624,44 +1459,45 @@ async function chatHandler(req, res) {
                 const config = (await ConfigService.getSchoolConfig(session.hash)) || {};
                 const greeting = await getGreetingMessage(session.hash, session.student ? session.student.id : null, session.student ? session.student.nome : null);
 
-                if (config.franquia_id) {
-                    const schools = await ConfigService.getFranchiseSchools(session.hash);
-                    if (schools && schools.length > 1) {
-                        session.step = 'CADASTRO_SCHOOL_SELECTION';
-                        session.franchiseSchools = schools;
+                const schools = await ConfigService.getFranchiseSchools(session.hash);
+                if (schools && schools.length > 1) {
+                    const { courses, incompleteCourses } = await fetchFranchiseCoursesForCadastro(schools);
+                    if (courses.length > 0) {
+                        session.step = 'CADASTRO_COURSE_SELECTION';
+                        session.cadastroCourses = courses;
+                        session.allCadastroSchools = schools;
+                        session.cadastroIncompleteCourses = incompleteCourses;
 
-                        let responseText = "Selecione a escola que deseja conhecer os cursos:\n\n";
-                        schools.forEach((s, idx) => {
-                            responseText += `${idx + 1} - **${s.nome_fantasia}**\n`;
-                        });
-
-                        const schoolOptions = schools.map((s, idx) => ({
-                            id: `cadastro_school_${s.hash}`,
-                            label: s.nome_fantasia,
-                            url: null
-                        }));
-
-                        schoolOptions.push({
-                            id: 'sair',
-                            label: 'Sair',
-                            url: null
-                        });
-                        responseText += `\n${schools.length + 1} - **Sair**`;
-                        responseText += "\n\nDigite a opção desejada👇";
-
-                        session.availableOptions = schoolOptions;
+                        const coursePrompt = buildCadastroCoursePrompt(courses, incompleteCourses);
+                        session.availableOptions = coursePrompt.options;
 
                         return res.json({
-                            response: responseText,
-                            options: schoolOptions,
+                            response: coursePrompt.responseText,
+                            options: coursePrompt.options,
                             isIdentified: false,
                             redirectUrl: null
                         });
                     }
-                }
 
-                const redirectUrl = config.cadastro_interessados_link && config.cadastro_interessados_link.toString().trim() !== ''
-                    ? formatUrl(config.cadastro_interessados_link.toString())
+                    // Fallback caso nenhuma escola possua pacotes/permissão na API: lista todas as escolas diretamente
+                    session.step = 'CADASTRO_SCHOOL_SELECTION';
+                    session.franchiseSchools = schools;
+                    delete session.selectedCadastroCourse;
+
+                    const schoolPrompt = buildCadastroSchoolPrompt(schools);
+                    session.availableOptions = schoolPrompt.options;
+
+                    return res.json({
+                        response: schoolPrompt.responseText,
+                        options: schoolPrompt.options,
+                        isIdentified: false,
+                        redirectUrl: null
+                    });
+                }
+                const singleSchool = schools && schools.length === 1 ? schools[0] : null;
+                const rawCadastroLink = (singleSchool && singleSchool.cadastro_interessados_link) || config.cadastro_interessados_link || '';
+                const redirectUrl = rawCadastroLink.toString().trim() !== ''
+                    ? formatUrl(rawCadastroLink.toString())
                     : null;
                 if (redirectUrl) {
                     return res.json({
@@ -1671,7 +1507,7 @@ async function chatHandler(req, res) {
                         redirectUrl: null
                     });
                 } else {
-                    const atendimentoNumber = config.atendimento_numero ? config.atendimento_numero.toString().trim() : '';
+                    const atendimentoNumber = ((singleSchool && singleSchool.atendimento_numero) || config.atendimento_numero || '').toString().trim();
                     const cadastroOptions = [];
                     let responseText = `Fale com um atendente da escola para realizar seu cadastro.`;
                     
@@ -1706,11 +1542,53 @@ async function chatHandler(req, res) {
                 }
             } else if (selectedOption.id === 'atendente') {
                 const config = (await ConfigService.getSchoolConfig(session.hash)) || {};
-                const number = config.atendimento_numero ? config.atendimento_numero.replace(/\D/g, '') : '';
+                const greeting = await getGreetingMessage(session.hash, session.student ? session.student.id : null, session.student ? session.student.nome : null);
+
+                if (session.targetSchool && session.targetSchool.atendimento_numero) {
+                    const number = session.targetSchool.atendimento_numero.replace(/\D/g, '');
+                    const responseText = number
+                        ? `Clique nesse link para falar com um atendente da unidade **${session.targetSchool.nome_fantasia}** via whatsapp:\n[Abrir WhatsApp](https://wa.me/${number})`
+                        : `Desculpe, o número de atendimento não está configurado.`;
+                    return res.json({
+                        response: responseText,
+                        options: greeting.options,
+                        isIdentified: !!session.student
+                    });
+                }
+
+                const schools = await ConfigService.getFranchiseSchools(session.hash);
+                const schoolsWithPhone = (schools || []).filter(s => s.atendimento_numero && s.atendimento_numero.replace(/\D/g, '') !== '');
+
+                if (schoolsWithPhone.length > 1) {
+                    session.step = 'ATENDENTE_SCHOOL_SELECTION';
+                    session.atendenteSchools = schoolsWithPhone;
+
+                    let responseText = "Selecione a unidade que deseja falar com um atendente:\n\n";
+                    schoolsWithPhone.forEach((s, idx) => {
+                        responseText += `${idx + 1} - **${s.nome_fantasia}**\n`;
+                    });
+                    const schoolOptions = schoolsWithPhone.map(s => ({
+                        id: `atendente_school_${s.schoolKey || s.hash}`,
+                        label: s.nome_fantasia,
+                        url: null
+                    }));
+                    schoolOptions.push({ id: 'sair', label: 'Sair', url: null });
+                    responseText += `\n${schoolsWithPhone.length + 1} - **Sair**`;
+                    responseText += "\n\nDigite a opção desejada👇";
+                    session.availableOptions = schoolOptions;
+
+                    return res.json({
+                        response: responseText,
+                        options: schoolOptions,
+                        isIdentified: !!session.student
+                    });
+                }
+
+                const rawNumber = (schoolsWithPhone.length === 1 ? schoolsWithPhone[0].atendimento_numero : config.atendimento_numero) || '';
+                const number = rawNumber ? rawNumber.replace(/\D/g, '') : '';
                 const responseText = number 
                     ? `Clique nesse link para falar com um atendente da escola via whatsapp:\n[Abrir WhatsApp](https://wa.me/${number})` 
                     : `Desculpe, o número de atendimento não está configurado.`;
-                const greeting = await getGreetingMessage(session.hash, session.student ? session.student.id : null, session.student ? session.student.nome : null);
                 return res.json({
                     response: responseText,
                     options: greeting.options,
@@ -1741,71 +1619,30 @@ async function chatHandler(req, res) {
 
     if (session.step === 'AWAITING_IDENTIFICATION') {
         const rawInput = text;
-        const digits = rawInput.replace(/\D/g, '');
-        const lower = rawInput.toLowerCase();
-        let formattedCpf = rawInput;
-        let formattedCnpj = rawInput;
-
-        if (digits.length === 11) {
-            formattedCpf = `${digits.slice(0,3)}.${digits.slice(3,6)}.${digits.slice(6,9)}-${digits.slice(9,11)}`;
-        }
-        if (digits.length === 14) {
-            formattedCnpj = `${digits.slice(0,2)}.${digits.slice(2,5)}.${digits.slice(5,8)}/${digits.slice(8,12)}-${digits.slice(12,14)}`;
-        }
-
-        let query = '';
-        let params = [];
-
-        if (lower.includes('@')) {
-            query = `
-					SELECT ID_ALUNO, NOME, CPF, EMAIL, RESPONSAVEL_CPF, RESP_EMAIL, DATA_NASCIMENTO, OM_EAD_ID, MATRICULA, SITUACAO
-					FROM ALUNOS
-					WHERE (
-						EMAIL = ? OR RESP_EMAIL = ?
-					)
-					AND TIPO = 'AL'
-					AND SITUACAO NOT IN ('Inativo', 'Bloqueado')
-				`;
-            params = [lower, lower];
-        } else {
-            const pRaw = rawInput.slice(0, 18);
-            const pDigits = digits.slice(0, 18);
-            const pCpf = formattedCpf.slice(0, 18);
-            const pCnpj = formattedCnpj.slice(0, 18);
-
-            query = `
-				SELECT ID_ALUNO, NOME, CPF, EMAIL, RESPONSAVEL_CPF, RESP_EMAIL, DATA_NASCIMENTO, OM_EAD_ID, MATRICULA, SITUACAO
-				FROM ALUNOS
-				WHERE (
-					CPF = ? OR CPF = ? OR CPF = ? OR CPF = ?
-					OR RESPONSAVEL_CPF = ? OR RESPONSAVEL_CPF = ? OR RESPONSAVEL_CPF = ? OR RESPONSAVEL_CPF = ?
-				)
-				AND TIPO = 'AL'
-				AND SITUACAO NOT IN ('Inativo', 'Bloqueado')
-			`;
-            params = [
-                pRaw, pDigits, pCpf, pCnpj,
-                pRaw, pDigits, pCpf, pCnpj
-            ];
-        }
-        if (session.hash === 'teste0' || session.hash === '0') {
-            query = query.replace(/WHERE\s*\(/i, 'WHERE ID_ALUNO = 1254 AND (');
-        }
 
         try {
             // Busca conexões da franquia ou apenas a atual se for independente
             const schoolsToSearch = await ConfigService.getFranchiseSchools(session.hash);
-            
+
             const searchPromises = schoolsToSearch.map(async (school) => {
+                const apiToken = school.api_token || process.env.DKSOFT_API_TOKEN;
+                if (!apiToken) {
+                    console.warn(`[Identificação] Escola [${school.nome_fantasia}] sem Token da API DKSOFT cadastrado.`);
+                    return [];
+                }
                 try {
-                    const results = await db.execute(school.hash, query, params);
-                    return results.map(row => ({
-                        ...row,
+                    const alunos = await DKSoftApiService.buscarAlunosIdentificacao(apiToken, rawInput);
+                    return alunos.map(aluno => ({
+                        ...aluno,
+                        schoolKey: school.schoolKey || school.hash,
                         schoolHash: school.hash,
-                        schoolName: school.nome_fantasia
+                        schoolName: school.nome_fantasia,
+                        apiToken: apiToken,
+                        atendimentoNumero: school.atendimento_numero || '',
+                        cadastroLink: school.cadastro_interessados_link || ''
                     }));
                 } catch (err) {
-                    console.error(`Erro ao consultar base da escola ${school.nome_fantasia}:`, err.message);
+                    console.error(`Erro ao consultar API DKSoft da escola ${school.nome_fantasia}:`, err.message);
                     return [];
                 }
             });
@@ -1813,16 +1650,11 @@ async function chatHandler(req, res) {
             const allResultsNested = await Promise.all(searchPromises);
             const allResults = allResultsNested.flat();
 
-            const cleanedResults = allResults.map(row => {
-                row.SITUACAO = row.SITUACAO ? row.SITUACAO.toString().trim() : '';
-                return row;
-            });
-
-            const activeOrBlocked = cleanedResults.filter(row => row.SITUACAO !== 'I');
+            const activeOrBlocked = allResults.filter(row => row.situacao !== 'I');
 
             if (allResults.length > 0 && activeOrBlocked.length === 0) {
                 return res.json({ 
-                    response: 'Não localizei o cadastro',
+                    response: 'Não localizei o cadastro ativo',
                     options: [],
                     isIdentified: false
                 });
@@ -1830,23 +1662,32 @@ async function chatHandler(req, res) {
 
             if (activeOrBlocked.length === 0) {
                 return res.json({ 
-                    response: 'Hmmmm 🤔 \n\n Não encontrei nenhum aluno cadastrado com esse CPF ou E-mail. 🔍\n\nPor favor, digite os dados novamente ou digite **Sair** para voltar ao início.',
+                    response: 'Hmmmm 🤔 \n\n Não encontrei nenhum aluno cadastrado com esse CPF, E-mail ou Telefone. 🔍\n\nPor favor, digite os dados novamente ou digite **Sair** para voltar ao início.',
                     options: [],
                     isIdentified: false
                 });
             }
 
-            const uniqueSchoolHashes = [...new Set(activeOrBlocked.map(row => row.schoolHash))];
+            const uniqueSchoolKeys = [...new Set(activeOrBlocked.map(row => row.schoolKey))];
 
             // Caso 1: Encontrado em apenas uma única escola/unidade
-            if (uniqueSchoolHashes.length === 1) {
-                session.targetSchoolHash = uniqueSchoolHashes[0];
-                const schoolMatches = activeOrBlocked.filter(row => row.schoolHash === session.targetSchoolHash);
+            if (uniqueSchoolKeys.length === 1) {
+                const schoolMatches = activeOrBlocked.filter(row => row.schoolKey === uniqueSchoolKeys[0]);
+                const matchedMeta = schoolMatches[0];
+                session.targetSchoolHash = matchedMeta.schoolHash;
+                session.targetSchool = {
+                    schoolKey: matchedMeta.schoolKey,
+                    hash: matchedMeta.schoolHash,
+                    nome_fantasia: matchedMeta.schoolName,
+                    api_token: matchedMeta.apiToken,
+                    atendimento_numero: matchedMeta.atendimentoNumero,
+                    cadastro_interessados_link: matchedMeta.cadastroLink
+                };
 
                 if (schoolMatches.length === 1) {
                     const row = schoolMatches[0];
-                    if (row.SITUACAO === 'B') {
-                        const blocked = await getBlockedResponse(session.targetSchoolHash);
+                    if (row.situacao === 'B') {
+                        const blocked = await getBlockedResponse(session.targetSchoolHash, session.targetSchool);
                         session.student = null;
                         session.step = 'BLOCKED_REDIRECT';
                         session.availableOptions = blocked.options;
@@ -1854,15 +1695,13 @@ async function chatHandler(req, res) {
                     }
 
                     session.student = { 
-                        id: row.ID_ALUNO, 
-                        nome: row.NOME.toString().trim(),
-                        email: row.EMAIL ? row.EMAIL.toString().trim() : '',
-                        dataNascimento: row.DATA_NASCIMENTO ? row.DATA_NASCIMENTO : null,
-                        omEadId: row.OM_EAD_ID ? row.OM_EAD_ID.toString().trim() : '',
-                        matricula: row.MATRICULA ? row.MATRICULA.toString().trim() : '',
-                        situacao: row.SITUACAO
+                        id: row.id_aluno, 
+                        nome: row.nome,
+                        email: row.email || '',
+                        dataNascimento: row.data_nascimento || null,
+                        matricula: row.matricula || '',
+                        situacao: row.situacao
                     };
-                    await fillStudentSessionData(session.targetSchoolHash, session);
 
                     const targetHash = session.targetSchoolHash;
                     if (session.intent === 'boletim') {
@@ -1874,15 +1713,9 @@ async function chatHandler(req, res) {
                     let responseText = '';
                     if (session.intent === 'boleto') {
                         responseText = await processBoleto(targetHash, session, session.student.id, session.student.nome);
-                    } else if (session.intent === 'horarios') {
-                        responseText = await processHorarios(targetHash, session, session.student.id, session.student.nome);
-                    } else if (session.intent === 'conteudo') {
-                        responseText = await processConteudo(targetHash, session, session.student.id, session.student.nome);
-                    } else if (session.intent === 'plataforma') {
-                        responseText = await processPlataforma(targetHash, session, session.student.id, session.student.nome);
                     }
 
-                    const greeting = await getGreetingMessage(targetHash, session.student.id, session.student.nome);
+                    const greeting = await getGreetingMessage(session.hash, session.student.id, session.student.nome);
                     return res.json({ 
                         response: responseText,
                         options: greeting.options,
@@ -1891,13 +1724,12 @@ async function chatHandler(req, res) {
                 } else {
                     // Múltiplos alunos (irmãos) na mesma escola
                     session.students = schoolMatches.map(row => ({ 
-                        id: row.ID_ALUNO, 
-                        nome: row.NOME.toString().trim(),
-                        email: row.EMAIL ? row.EMAIL.toString().trim() : '',
-                        dataNascimento: row.DATA_NASCIMENTO ? row.DATA_NASCIMENTO : null,
-                        omEadId: row.OM_EAD_ID ? row.OM_EAD_ID.toString().trim() : '',
-                        matricula: row.MATRICULA ? row.MATRICULA.toString().trim() : '',
-                        situacao: row.SITUACAO
+                        id: row.id_aluno, 
+                        nome: row.nome,
+                        email: row.email || '',
+                        dataNascimento: row.data_nascimento || null,
+                        matricula: row.matricula || '',
+                        situacao: row.situacao
                     }));
                     session.step = 'AWAITING_STUDENT_SELECTION';
 
@@ -1922,15 +1754,18 @@ async function chatHandler(req, res) {
                 // Caso 2: Encontrado em múltiplas escolas da franquia
                 session.matchingStudents = activeOrBlocked;
                 
-                // Mapeia escolas únicas encontradas
                 const uniqueSchools = [];
-                const seenHashes = new Set();
+                const seenKeys = new Set();
                 for (const match of activeOrBlocked) {
-                    if (!seenHashes.has(match.schoolHash)) {
-                        seenHashes.add(match.schoolHash);
+                    if (!seenKeys.has(match.schoolKey)) {
+                        seenKeys.add(match.schoolKey);
                         uniqueSchools.push({
+                            schoolKey: match.schoolKey,
                             hash: match.schoolHash,
-                            name: match.schoolName
+                            name: match.schoolName,
+                            api_token: match.apiToken,
+                            atendimento_numero: match.atendimentoNumero,
+                            cadastro_interessados_link: match.cadastroLink
                         });
                     }
                 }
@@ -1944,7 +1779,7 @@ async function chatHandler(req, res) {
                 listResponse += '\nDigite apenas o número da opção (ex: "1" ou "2").';
 
                 const unitOptions = uniqueSchools.map((s, idx) => ({
-                    id: `school_${s.hash}`,
+                    id: `school_${s.schoolKey}`,
                     label: s.name,
                     value: String(idx + 1)
                 }));
@@ -1957,9 +1792,9 @@ async function chatHandler(req, res) {
             }
 
         } catch (err) {
-            console.error('Erro ao consultar bancos:', err);
+            console.error('Erro ao consultar API DKSoft:', err);
             return res.json({ 
-                response: 'Ops, estou com dificuldade para me conectar 😕.',
+                response: 'Ops, estou com dificuldade para consultar a API no momento 😕.',
                 options: [],
                 isIdentified: false
             });
@@ -1970,7 +1805,7 @@ async function chatHandler(req, res) {
         const choice = parseInt(text);
         if (isNaN(choice) || choice < 1 || choice > session.matchingSchools.length) {
             const unitOptions = session.matchingSchools.map((s, idx) => ({
-                id: `school_${s.hash}`,
+                id: `school_${s.schoolKey}`,
                 label: s.name,
                 value: String(idx + 1)
             }));
@@ -1983,9 +1818,17 @@ async function chatHandler(req, res) {
 
         const selectedSchool = session.matchingSchools[choice - 1];
         session.targetSchoolHash = selectedSchool.hash;
+        session.targetSchool = {
+            schoolKey: selectedSchool.schoolKey,
+            hash: selectedSchool.hash,
+            nome_fantasia: selectedSchool.name,
+            api_token: selectedSchool.api_token,
+            atendimento_numero: selectedSchool.atendimento_numero,
+            cadastro_interessados_link: selectedSchool.cadastro_interessados_link
+        };
 
         // Filtra os alunos correspondentes apenas para a escola selecionada
-        const schoolMatches = session.matchingStudents.filter(row => row.schoolHash === session.targetSchoolHash);
+        const schoolMatches = session.matchingStudents.filter(row => row.schoolKey === selectedSchool.schoolKey);
 
         // Limpa variáveis temporárias
         delete session.matchingSchools;
@@ -1993,8 +1836,8 @@ async function chatHandler(req, res) {
 
         if (schoolMatches.length === 1) {
             const row = schoolMatches[0];
-            if (row.SITUACAO === 'B') {
-                const blocked = await getBlockedResponse(session.targetSchoolHash);
+            if (row.situacao === 'B') {
+                const blocked = await getBlockedResponse(session.targetSchoolHash, session.targetSchool);
                 session.student = null;
                 session.step = 'BLOCKED_REDIRECT';
                 session.availableOptions = blocked.options;
@@ -2002,15 +1845,13 @@ async function chatHandler(req, res) {
             }
 
             session.student = { 
-                id: row.ID_ALUNO, 
-                nome: row.NOME.toString().trim(),
-                email: row.EMAIL ? row.EMAIL.toString().trim() : '',
-                dataNascimento: row.DATA_NASCIMENTO ? row.DATA_NASCIMENTO : null,
-                omEadId: row.OM_EAD_ID ? row.OM_EAD_ID.toString().trim() : '',
-                matricula: row.MATRICULA ? row.MATRICULA.toString().trim() : '',
-                situacao: row.SITUACAO
+                id: row.id_aluno, 
+                nome: row.nome,
+                email: row.email || '',
+                dataNascimento: row.data_nascimento || null,
+                matricula: row.matricula || '',
+                situacao: row.situacao
             };
-            await fillStudentSessionData(session.targetSchoolHash, session);
 
             const targetHash = session.targetSchoolHash;
             if (session.intent === 'boletim') {
@@ -2020,15 +1861,9 @@ async function chatHandler(req, res) {
             let responseText = '';
             if (session.intent === 'boleto') {
                 responseText = await processBoleto(targetHash, session, session.student.id, session.student.nome);
-            } else if (session.intent === 'horarios') {
-                responseText = await processHorarios(targetHash, session, session.student.id, session.student.nome);
-            } else if (session.intent === 'conteudo') {
-                responseText = await processConteudo(targetHash, session, session.student.id, session.student.nome);
-            } else if (session.intent === 'plataforma') {
-                responseText = await processPlataforma(targetHash, session, session.student.id, session.student.nome);
             }
 
-            const greeting = await getGreetingMessage(targetHash, session.student.id, session.student.nome);
+            const greeting = await getGreetingMessage(session.hash, session.student.id, session.student.nome);
             session.step = 'WELCOME';
             return res.json({ 
                 response: responseText,
@@ -2038,13 +1873,12 @@ async function chatHandler(req, res) {
         } else {
             // Múltiplos alunos (irmãos) na unidade selecionada
             session.students = schoolMatches.map(row => ({ 
-                id: row.ID_ALUNO, 
-                nome: row.NOME.toString().trim(),
-                email: row.EMAIL ? row.EMAIL.toString().trim() : '',
-                dataNascimento: row.DATA_NASCIMENTO ? row.DATA_NASCIMENTO : null,
-                omEadId: row.OM_EAD_ID ? row.OM_EAD_ID.toString().trim() : '',
-                matricula: row.MATRICULA ? row.MATRICULA.toString().trim() : '',
-                situacao: row.SITUACAO
+                id: row.id_aluno, 
+                nome: row.nome,
+                email: row.email || '',
+                dataNascimento: row.data_nascimento || null,
+                matricula: row.matricula || '',
+                situacao: row.situacao
             }));
             session.step = 'AWAITING_STUDENT_SELECTION';
 
@@ -2084,7 +1918,7 @@ async function chatHandler(req, res) {
         const selected = session.students[choice - 1];
         const targetHash = session.targetSchoolHash || session.hash;
         if (selected.situacao === 'B') {
-            const blocked = await getBlockedResponse(targetHash);
+            const blocked = await getBlockedResponse(targetHash, session.targetSchool);
             session.student = null;
             session.step = 'BLOCKED_REDIRECT';
             session.availableOptions = blocked.options;
@@ -2092,7 +1926,6 @@ async function chatHandler(req, res) {
         }
 
         session.student = selected;
-        await fillStudentSessionData(targetHash, session);
 
         if (session.intent === 'boletim') {
             return res.json(await handleBoletimCourseSelection(targetHash, session));
@@ -2103,15 +1936,9 @@ async function chatHandler(req, res) {
         let responseText = '';
         if (session.intent === 'boleto') {
             responseText = await processBoleto(targetHash, session, session.student.id, session.student.nome);
-        } else if (session.intent === 'horarios') {
-            responseText = await processHorarios(targetHash, session, session.student.id, session.student.nome);
-        } else if (session.intent === 'conteudo') {
-            responseText = await processConteudo(targetHash, session, session.student.id, session.student.nome);
-        } else if (session.intent === 'plataforma') {
-            responseText = await processPlataforma(targetHash, session, session.student.id, session.student.nome);
         }
 
-        const greeting = await getGreetingMessage(targetHash, session.student.id, session.student.nome);
+        const greeting = await getGreetingMessage(session.hash, session.student.id, session.student.nome);
         return res.json({ 
             response: responseText,
             options: greeting.options,
@@ -2134,96 +1961,8 @@ async function chatHandler(req, res) {
         }
 
         const selectedCourse = session.courses[choice - 1];
-        const gradesQuery = `
-            SELECT 
-                PA.NOTA, PA.DATA,
-                P.NOME AS PROVA_NOME, P.MEDIA,
-                M.DESCRICAO AS MODULO_NOME
-            FROM PROVAS_ALUNOS PA
-            JOIN PROVAS P ON PA.ID_PROVA = P.ID_PROVA
-            LEFT JOIN MODULOS M ON PA.ID_MODULO = M.ID_MODULO
-            WHERE PA.ID_ALUNO_CURSO = ?
-        `;
-
-        try {
-            const targetHash = session.targetSchoolHash || session.hash;
-            const grades = await db.execute(targetHash, gradesQuery, [selectedCourse.id]);
-            
-            const dataInicialStr = formatDate(selectedCourse.dataInicial);
-            let terminoStr = '';
-            if (selectedCourse.situacao.toUpperCase() === 'FORMADO') {
-                terminoStr = `Data de Término: ${formatDate(selectedCourse.dataTermino)}`;
-            } else {
-                terminoStr = `Previsão de Término: ${formatDate(selectedCourse.previsaoTermino)}`;
-            }
-
-            let responseText = `**Curso:** ${selectedCourse.nome}\n`;
-            responseText += `📅 Data Inicial: ${dataInicialStr} | ${terminoStr}\n\n`;
-
-            if (grades.length === 0) {
-                responseText += `Nenhuma nota registrada para este curso. 📖`;
-            } else {
-                const modulesMap = new Map();
-                
-                grades.forEach(g => {
-                    const isMedia = g.MEDIA && g.MEDIA.toString().trim().toUpperCase() === 'S';
-                    const notaFormatted = g.NOTA !== null && g.NOTA !== undefined ? g.NOTA.toString() : 'Sem Nota';
-                    const provaNome = g.PROVA_NOME ? g.PROVA_NOME.toString().trim() : 'Prova';
-                    const dataStr = g.DATA ? ` (${formatDate(g.DATA)})` : '';
-                    const moduloNome = g.MODULO_NOME ? g.MODULO_NOME.toString().trim() : 'Geral';
-                    
-                    if (!modulesMap.has(moduloNome)) {
-                        modulesMap.set(moduloNome, { normal: [], media: [] });
-                    }
-                    
-                    if (isMedia) {
-                        const examLine = `• **${provaNome}**: ${notaFormatted}${dataStr}`;
-                        modulesMap.get(moduloNome).media.push(examLine);
-                    } else {
-                        const examLine = `• **${provaNome}**: ${notaFormatted}${dataStr}`;
-                        modulesMap.get(moduloNome).normal.push(examLine);
-                    }
-                });
-                
-                modulesMap.forEach((exams, moduloNome) => {
-                    responseText += `\n**Módulo: ${moduloNome}**\n`;
-                    if (exams.normal.length > 0) {
-                        exams.normal.forEach(line => {
-                            responseText += `${line}\n`;
-                        });
-                    } else if (exams.media.length === 0) {
-                        responseText += `• Nenhuma nota registrada para este módulo.\n`;
-                    }
-                    if (exams.media.length > 0) {
-                        exams.media.forEach(line => {
-                            responseText += `${line}\n`;
-                        });
-                    }
-                });
-            }
-
-            session.step = 'WELCOME';
-            const greeting = await getGreetingMessage(targetHash, session.student.id, session.student.nome);
-
-            responseText += `\n\nSe precisar de algo mais, escolha outra opção ou digite **Sair**.`;
-
-            return res.json({
-                response: responseText,
-                options: greeting.options,
-                isIdentified: true
-            });
-
-        } catch (err) {
-            console.error('Erro ao buscar notas do boletim:', err);
-            session.step = 'WELCOME';
-            const targetHash = session.targetSchoolHash || session.hash;
-            const greeting = await getGreetingMessage(targetHash, session.student.id, session.student.nome);
-            return res.json({
-                response: 'Erro ao consultar boletim.',
-                options: greeting.options,
-                isIdentified: true
-            });
-        }
+        const targetHash = session.targetSchoolHash || session.hash;
+        return res.json(await showBoletimForCourse(targetHash, session, selectedCourse));
     }
     } catch (err) {
         console.error('Erro grave no processamento do chatHandler:', err);
@@ -2298,17 +2037,25 @@ app.post('/api/admin/franquias/logout', (req, res) => {
 // Listar franquias (e contagem de escolas)
 app.get('/api/admin/franquias', requireAdminAuth, async (req, res) => {
     try {
+        await ConfigService.ensureSchemaReady();
         const pool = ConfigService.getCentralPool();
         const [rows] = await pool.execute(`
             SELECT 
                 f.id, 
                 f.nome, 
                 f.dia_vencimento, 
-                f.created_at, 
-                COUNT(e.id_atendimento) AS total_escolas,
-                GROUP_CONCAT(CONCAT(e.id_atendimento, ' - ', e.nome_fantasia) SEPARATOR '\n') AS lista_escolas
+                f.created_at,
+                CASE 
+                    WHEN COUNT(DISTINCT fe.id) > COUNT(DISTINCT e.id_atendimento) THEN COUNT(DISTINCT fe.id)
+                    ELSE COUNT(DISTINCT e.id_atendimento)
+                END AS total_escolas,
+                COALESCE(
+                    NULLIF(GROUP_CONCAT(DISTINCT fe.nome_fantasia SEPARATOR '\n'), ''),
+                    GROUP_CONCAT(DISTINCT CONCAT(e.id_atendimento, ' - ', e.nome_fantasia) SEPARATOR '\n')
+                ) AS lista_escolas
             FROM franquias f
             LEFT JOIN escola_configs e ON e.franquia_id = f.id
+            LEFT JOIN franquia_escolas fe ON fe.franquia_id = f.id
             GROUP BY f.id, f.nome, f.dia_vencimento, f.created_at
             ORDER BY f.nome ASC
         `);
@@ -2455,11 +2202,18 @@ app.put('/api/admin/franquias/:id', requireAdminAuth, async (req, res) => {
 app.delete('/api/admin/franquias/:id', requireAdminAuth, async (req, res) => {
     const { id } = req.params;
     try {
+        await ConfigService.ensureSchemaReady();
         const pool = ConfigService.getCentralPool();
-        // Remove associação nas escola_configs
+        const [schools] = await pool.execute('SELECT id_atendimento, hash FROM escola_configs WHERE franquia_id = ?', [id]);
+        // Remove associação nas escola_configs e franquia_escolas
         await pool.execute('UPDATE escola_configs SET franquia_id = NULL WHERE franquia_id = ?', [id]);
+        await pool.execute('UPDATE franquia_escolas SET franquia_id = NULL WHERE franquia_id = ?', [id]);
         // Remove a franquia
         await pool.execute('DELETE FROM franquias WHERE id = ?', [id]);
+        for (const s of schools) {
+            ConfigService.invalidateCache(s.id_atendimento);
+            if (s.hash) ConfigService.invalidateCache(s.hash);
+        }
         res.json({ success: true });
     } catch (err) {
         console.error('Erro ao excluir franquia:', err);
@@ -2504,6 +2258,96 @@ app.post('/api/admin/franquias/schools/associate', requireAdminAuth, async (req,
     }
 });
 
+// Helper somente-leitura para identificar o id_atendimento e cnpj de uma unidade a partir dos dados da API DKSOFT
+async function resolveSchoolIdFromEmpresa(empresa, mainConfig) {
+    if (!empresa) return null;
+    const directId = empresa.id_atendimento || empresa.id_cliente || empresa.codigo;
+    const empresaCnpj = (empresa.cnpj || '').toString().trim();
+
+    if (directId && /^\d+$/.test(String(directId))) {
+        const numId = parseInt(directId);
+        try {
+            const centralPool = ConfigService.getCentralPool();
+            const [localRows] = await centralPool.execute(
+                'SELECT id_atendimento, cnpj FROM escola_configs WHERE id_atendimento = ? LIMIT 1',
+                [numId]
+            );
+            if (localRows.length > 0) {
+                return { id_atendimento: localRows[0].id_atendimento, cnpj: empresaCnpj || localRows[0].cnpj || '' };
+            }
+        } catch (localErr) {}
+
+        // Consulta somente-leitura no dksoft19 para confirmar se empresa.codigo corresponde a TCLIENTES.id_cliente
+        try {
+            const dkPool = ConfigService.getDksoftPool();
+            const [dkRows] = await dkPool.execute(
+                'SELECT id_cliente, cnpj FROM TCLIENTES WHERE id_cliente = ? LIMIT 1',
+                [numId]
+            );
+            if (dkRows.length > 0) {
+                return { id_atendimento: dkRows[0].id_cliente, cnpj: empresaCnpj || dkRows[0].cnpj || '' };
+            }
+        } catch (dkErr) {
+            console.warn('[API Escola] Aviso ao consultar id_cliente no dksoft19 (somente leitura):', dkErr.message);
+        }
+
+        if (empresa.id_atendimento || empresa.id_cliente) {
+            return { id_atendimento: numId, cnpj: empresaCnpj };
+        }
+    }
+
+    const cleanCnpj = empresaCnpj.replace(/\D/g, '');
+    if (cleanCnpj) {
+        try {
+            const centralPool = ConfigService.getCentralPool();
+            const [localRows] = await centralPool.execute(
+                "SELECT id_atendimento, cnpj FROM escola_configs WHERE REPLACE(REPLACE(REPLACE(REPLACE(cnpj, '.', ''), '/', ''), '-', ''), ' ', '') = ? LIMIT 1",
+                [cleanCnpj]
+            );
+            if (localRows.length > 0) {
+                return { id_atendimento: localRows[0].id_atendimento, cnpj: empresaCnpj || localRows[0].cnpj || '' };
+            }
+        } catch (localErr) {}
+
+        // Consulta somente-leitura no dksoft19 para descobrir o id_cliente pelo CNPJ
+        try {
+            const dkPool = ConfigService.getDksoftPool();
+            const [dkRows] = await dkPool.execute(
+                "SELECT id_cliente, cnpj FROM TCLIENTES WHERE REPLACE(REPLACE(REPLACE(REPLACE(cnpj, '.', ''), '/', ''), '-', ''), ' ', '') = ? ORDER BY (dkapp = 'S') DESC, (situacao = 'A') DESC LIMIT 1",
+                [cleanCnpj]
+            );
+            if (dkRows.length > 0) {
+                return { id_atendimento: dkRows[0].id_cliente, cnpj: empresaCnpj || dkRows[0].cnpj || '' };
+            }
+        } catch (dkErr) {
+            console.warn('[API Escola] Aviso ao consultar CNPJ no dksoft19 (somente leitura):', dkErr.message);
+        }
+    }
+
+    const nomeApi = (empresa.nome_fantasia || empresa.razao_social || '').toString().trim().toLowerCase();
+    if (mainConfig && mainConfig.nome_fantasia && nomeApi && mainConfig.nome_fantasia.toString().trim().toLowerCase() === nomeApi) {
+        return { id_atendimento: mainConfig.id_atendimento, cnpj: empresaCnpj || mainConfig.cnpj || '' };
+    }
+
+    return null;
+}
+
+async function clearOptionsCache(school) {
+    if (!school) return;
+    if (school.hash) delete globalOptionsCache[school.hash];
+    if (school.id_atendimento) delete globalOptionsCache[String(school.id_atendimento)];
+    if (school.franquia_id) {
+        try {
+            const pool = ConfigService.getCentralPool();
+            const [rows] = await pool.execute('SELECT id_atendimento, hash FROM escola_configs WHERE franquia_id = ?', [school.franquia_id]);
+            for (const r of rows) {
+                if (r.hash) delete globalOptionsCache[r.hash];
+                if (r.id_atendimento) delete globalOptionsCache[String(r.id_atendimento)];
+            }
+        } catch (err) {}
+    }
+}
+
 // ROTAS DE CONFIGURAÇÃO DO BANCO DE DADOS
 app.get('/api/config', async (req, res) => {
     const hash = req.query.i || req.query.hash;
@@ -2514,52 +2358,57 @@ app.get('/api/config', async (req, res) => {
                 return res.status(404).json({ error: 'SCHOOL_NOT_FOUND', message: 'Escola não encontrada.' });
             }
             school = await ConfigService.checkAndSyncSchoolPaymentOnDemand(school, true);
-                const paymentStatus = getSchoolPaymentStatus(school);
-                if (paymentStatus.blocked) {
-                    return res.status(403).json({
-                        error: 'PAYMENT_BLOCKED',
-                        message: 'Mensalidade em aberto. Regularize seu chatbot acessando o Portal do Cliente.'
-                    });
-                }
-                const sanitizedSchool = {
-                    id_atendimento: school.id_atendimento,
-                    hash: school.hash,
-                    cnpj: school.cnpj,
-                    nome_fantasia: school.nome_fantasia,
-                    portal_aluno_link: school.portal_aluno_link,
-                    cadastro_interessados_link: school.cadastro_interessados_link,
-                    validador_certificado_link: school.validador_certificado_link,
-                    theme: school.theme,
-                    emoji: school.emoji,
-                    show_financeiro: school.show_financeiro,
-                    show_horarios: school.show_horarios,
-                    show_boletim: school.show_boletim,
-                    show_plataforma: school.show_plataforma,
-                    show_conteudo: school.show_conteudo,
-                    show_validador: school.show_validador,
-                    show_interessados: school.show_interessados,
-                    show_todas_parcelas: school.show_todas_parcelas,
-                    atendimento_numero: school.atendimento_numero,
-                    widget_position: school.widget_position,
-                    widget_text: school.widget_text,
-                    vencimento: school.vencimento,
-                    overdue: paymentStatus.overdue,
-                    blocked: paymentStatus.blocked
-                };
-                return res.json(sanitizedSchool);
+            const paymentStatus = getSchoolPaymentStatus(school);
+            if (paymentStatus.blocked) {
+                return res.status(403).json({
+                    error: 'PAYMENT_BLOCKED',
+                    message: 'Mensalidade em aberto. Regularize seu chatbot acessando o Portal do Cliente.'
+                });
+            }
+            const sanitizedSchool = {
+                id_atendimento: school.id_atendimento,
+                hash: school.hash,
+                cnpj: school.cnpj,
+                nome_fantasia: school.nome_fantasia,
+                nome_exibicao: school.nome_exibicao || school.nome_fantasia,
+                is_franchise: !!school.is_franchise,
+                nome_franquia: school.nome_franquia || '',
+                suggested_nome_franquia: school.suggested_nome_franquia || '',
+                schools: Array.isArray(school.schools) ? school.schools : [],
+                api_token: (school.api_token || school.api_keys || '').toString().trim(),
+                portal_aluno_link: school.portal_aluno_link,
+                cadastro_interessados_link: school.cadastro_interessados_link,
+                validador_certificado_link: school.validador_certificado_link,
+                theme: school.theme,
+                emoji: school.emoji,
+                show_financeiro: school.show_financeiro,
+                show_boletim: school.show_boletim,
+                show_validador: school.show_validador,
+                show_interessados: school.show_interessados,
+                show_todas_parcelas: school.show_todas_parcelas,
+                atendimento_numero: school.atendimento_numero,
+                widget_position: school.widget_position,
+                widget_text: school.widget_text,
+                vencimento: school.vencimento,
+                overdue: paymentStatus.overdue,
+                blocked: paymentStatus.blocked
+            };
+            return res.json(sanitizedSchool);
         }
         // Fallback para config padrão
         res.json({
+            api_token: '',
+            is_franchise: false,
+            nome_franquia: '',
+            suggested_nome_franquia: '',
+            schools: [],
             portal_aluno_link: 'https://portal.dksoft.com.br/',
             cadastro_interessados_link: '',
             validador_certificado_link: 'https://suportedksoft.com.br/certificado/',
             theme: 'indigo',
             emoji: '🤖',
             show_financeiro: true,
-            show_horarios: true,
             show_boletim: true,
-            show_plataforma: true,
-            show_conteudo: true,
             show_validador: true,
             show_interessados: true,
             atendimento_numero: '',
@@ -2571,9 +2420,232 @@ app.get('/api/config', async (req, res) => {
     }
 });
 
+// Adiciona e valida uma nova escola pelo Token da API DKSOFT
+app.post('/api/config/escolas', async (req, res) => {
+    const hashParam = req.body.i || req.body.hash;
+    const { api_token, cadastro_interessados_link, atendimento_numero } = req.body;
+
+    if (!hashParam) {
+        return res.status(400).json({ success: false, error: 'O código da escola é obrigatório.' });
+    }
+
+    const cleanToken = (api_token || '').toString().trim();
+    if (!cleanToken) {
+        return res.status(400).json({ success: false, error: 'Informe o Token da API DKSOFT.' });
+    }
+
+    try {
+        const mainConfig = await ConfigService.getSchoolConfig(hashParam);
+        if (!mainConfig) {
+            return res.status(404).json({ success: false, error: 'Escola principal não encontrada.' });
+        }
+
+        // Valida o token e todas as rotas necessárias na API DKSOFT antes de adicionar
+        const empresa = await DKSoftApiService.getEmpresa(cleanToken);
+        if (!empresa || (!empresa.codigo && !empresa.nome_fantasia && !empresa.razao_social)) {
+            return res.status(400).json({
+                success: false,
+                error: 'Token da API DKSOFT inválido ou empresa não localizada.'
+            });
+        }
+
+        if (typeof DKSoftApiService.validateTokenPermissions === 'function') {
+            const permCheck = await DKSoftApiService.validateTokenPermissions(cleanToken, {
+                skipEmpresa: true,
+                empresa,
+                timeout: 10000
+            });
+            if (!permCheck.valid) {
+                return res.status(400).json({
+                    success: false,
+                    status: permCheck.status || 'missing_permissions',
+                    missingRoutes: permCheck.missingRoutes || [],
+                    error: permCheck.message || 'Este token não possui todas as permissões necessárias na API DKSOFT. Entre em contato com o suporte DKSoft.'
+                });
+            }
+        }
+
+        const nomeFantasia = (empresa.nome_fantasia || empresa.razao_social || `Empresa ${empresa.codigo}`).toString().trim();
+        const codigoEmpresa = empresa.codigo ? parseInt(empresa.codigo) : null;
+        const resolved = await resolveSchoolIdFromEmpresa(empresa, mainConfig);
+        const linkedId = resolved ? resolved.id_atendimento : null;
+        const empresaCnpj = ((empresa.cnpj || (resolved && resolved.cnpj) || '')).toString().trim();
+
+        const updatedConfig = await ConfigService.addManagedSchool(hashParam, {
+            api_token: cleanToken,
+            nome_fantasia: nomeFantasia,
+            codigo_empresa: codigoEmpresa,
+            cnpj: empresaCnpj,
+            id_atendimento_vinculado: linkedId,
+            cadastro_interessados_link,
+            atendimento_numero
+        });
+
+        await clearOptionsCache(updatedConfig);
+        if (hashParam) delete globalOptionsCache[hashParam];
+
+        res.json({
+            success: true,
+            message: `Escola "${nomeFantasia}" validada e adicionada com sucesso!`,
+            is_franchise: !!updatedConfig.is_franchise,
+            nome_franquia: updatedConfig.nome_franquia || '',
+            suggested_nome_franquia: updatedConfig.suggested_nome_franquia || '',
+            schools: updatedConfig.schools || []
+        });
+    } catch (err) {
+        console.error('Erro ao validar/adicionar escola:', err);
+        const statusCode = err.status === 401 ? 400 : 400;
+        res.status(statusCode).json({
+            success: false,
+            error: err.message || 'Falha ao validar o token da API DKSOFT.'
+        });
+    }
+});
+
+// Testa a saúde da API DKSOFT (/api/v1/health) e a conexão/token de todas as escolas configuradas
+app.get('/api/config/escolas/health', async (req, res) => {
+    const hashParam = req.query.i || req.query.hash;
+    if (!hashParam) {
+        return res.status(400).json({ success: false, error: 'O código da escola é obrigatório.' });
+    }
+
+    try {
+        const config = await ConfigService.getSchoolConfig(hashParam);
+        if (!config) {
+            return res.status(404).json({ success: false, error: 'Escola principal não encontrada.' });
+        }
+
+        let apiHealthy = false;
+        let healthError = '';
+        try {
+            const health = await DKSoftApiService.checkHealth({ timeout: 5000 });
+            apiHealthy = Boolean(health && health.status !== 'erro');
+        } catch (err) {
+            healthError = err.message || 'API DKSOFT indisponível.';
+        }
+
+        const schools = Array.isArray(config.schools) ? config.schools : [];
+        const entries = [];
+        for (const school of schools) {
+            if (!apiHealthy) {
+                entries.push([String(school.id), {
+                    valid: false,
+                    apiHealthy: false,
+                    status: 'api_offline',
+                    missingRoutes: [],
+                    message: healthError || 'API DKSOFT indisponível.'
+                }]);
+                continue;
+            }
+            const result = await DKSoftApiService.testSchoolConnection(school.api_token, {
+                skipHealthCheck: true,
+                timeout: 10000
+            });
+            entries.push([String(school.id), {
+                valid: result.valid,
+                apiHealthy: true,
+                status: result.status,
+                missingRoutes: result.missingRoutes || [],
+                message: result.message
+            }]);
+        }
+
+        const results = Object.fromEntries(entries);
+        res.json({ success: true, apiHealthy, results });
+    } catch (err) {
+        console.error('Erro ao testar saúde das escolas:', err);
+        res.status(500).json({ success: false, error: 'Erro ao verificar a conexão das escolas.' });
+    }
+});
+
+// Testa o token/conexão de uma escola específica da lista
+app.post('/api/config/escolas/:schoolId/test', async (req, res) => {
+    const hashParam = (req.body && (req.body.i || req.body.hash)) || req.query.i || req.query.hash;
+    const { schoolId } = req.params;
+
+    if (!hashParam) {
+        return res.status(400).json({ success: false, error: 'O código da escola é obrigatório.' });
+    }
+
+    try {
+        const config = await ConfigService.getSchoolConfig(hashParam);
+        if (!config) {
+            return res.status(404).json({ success: false, error: 'Escola principal não encontrada.' });
+        }
+
+        const schools = Array.isArray(config.schools) ? config.schools : [];
+        const target = schools.find(s => String(s.id) === String(schoolId));
+        if (!target) {
+            return res.status(404).json({ success: false, error: 'Escola não encontrada na lista.' });
+        }
+
+        const testRes = await DKSoftApiService.testSchoolConnection(target.api_token, { timeout: 10000 });
+        res.json({
+            success: true,
+            schoolId: target.id,
+            nome_fantasia: target.nome_fantasia,
+            valid: testRes.valid,
+            apiHealthy: testRes.apiHealthy,
+            status: testRes.status,
+            missingRoutes: testRes.missingRoutes || [],
+            message: testRes.message
+        });
+    } catch (err) {
+        console.error('Erro ao testar token da escola:', err);
+        res.status(500).json({ success: false, valid: false, error: err.message || 'Erro ao testar token da escola.' });
+    }
+});
+
+// Exclui uma escola da lista configurada no painel
+app.delete('/api/config/escolas/:schoolId', async (req, res) => {
+    const hashParam = req.query.i || req.query.hash || (req.body && (req.body.i || req.body.hash));
+    const { schoolId } = req.params;
+
+    if (!hashParam) {
+        return res.status(400).json({ success: false, error: 'O código da escola principal é obrigatório.' });
+    }
+
+    try {
+        const prevConfig = await ConfigService.getSchoolConfig(hashParam);
+        const updatedConfig = await ConfigService.removeManagedSchool(hashParam, schoolId);
+        await clearOptionsCache(prevConfig);
+        await clearOptionsCache(updatedConfig);
+        if (hashParam) delete globalOptionsCache[hashParam];
+
+        res.json({
+            success: true,
+            message: 'Escola removida da lista.',
+            is_franchise: !!updatedConfig.is_franchise,
+            nome_franquia: updatedConfig.nome_franquia || '',
+            suggested_nome_franquia: updatedConfig.suggested_nome_franquia || '',
+            schools: updatedConfig.schools || []
+        });
+    } catch (err) {
+        console.error('Erro ao remover escola:', err);
+        res.status(400).json({ success: false, error: err.message || 'Erro ao excluir escola.' });
+    }
+});
+
 app.post('/api/config', async (req, res) => {
     const hashParam = req.body.i || req.body.hash;
-    const { portal_aluno_link, cadastro_interessados_link, validador_certificado_link, theme, emoji, show_financeiro, show_horarios, show_boletim, show_plataforma, show_conteudo, show_validador, show_interessados, show_todas_parcelas, atendimento_numero, widget_position, widget_text } = req.body;
+    const { 
+        api_token,
+        nome_franquia,
+        schools,
+        portal_aluno_link, 
+        cadastro_interessados_link, 
+        validador_certificado_link, 
+        theme, 
+        emoji, 
+        show_financeiro, 
+        show_boletim, 
+        show_validador, 
+        show_interessados, 
+        show_todas_parcelas, 
+        atendimento_numero, 
+        widget_position, 
+        widget_text 
+    } = req.body;
     
     if (!hashParam) {
         return res.status(400).json({ error: 'O id da escola é obrigatório.' });
@@ -2591,52 +2663,58 @@ app.post('/api/config', async (req, res) => {
             cnpj: config.cnpj,
             nome_fantasia: config.nome_fantasia,
             portal_aluno_link: portal_aluno_link ? portal_aluno_link.trim() : '',
-            cadastro_interessados_link: cadastro_interessados_link ? cadastro_interessados_link.trim() : '',
-            validador_certificado_link: validador_certificado_link ? validador_certificado_link.trim() : '',
+            cadastro_interessados_link: cadastro_interessados_link !== undefined ? cadastro_interessados_link.trim() : (config.cadastro_interessados_link || ''),
+            validador_certificado_link: (validador_certificado_link && validador_certificado_link.trim()) ? validador_certificado_link.trim() : 'https://suportedksoft.com.br/certificado/',
             theme: theme || 'indigo',
             emoji: emoji || '🤖',
             show_financeiro: show_financeiro !== false,
-            show_horarios: show_horarios !== false,
             show_boletim: show_boletim !== false,
-            show_plataforma: show_plataforma !== false,
-            show_conteudo: show_conteudo !== false,
             show_validador: show_validador !== false,
             show_interessados: show_interessados !== false,
             show_todas_parcelas: show_todas_parcelas !== false,
-            atendimento_numero: atendimento_numero || '',
+            atendimento_numero: atendimento_numero !== undefined ? atendimento_numero : (config.atendimento_numero || ''),
             widget_position: widget_position || 'right',
             widget_text: widget_text || 'Posso ajudar?'
         };
 
+        if (api_token !== undefined) {
+            const cleanBodyToken = (api_token || '').toString().trim();
+            if (cleanBodyToken && typeof DKSoftApiService.validateTokenPermissions === 'function') {
+                const permCheck = await DKSoftApiService.validateTokenPermissions(cleanBodyToken, { timeout: 10000 });
+                if (!permCheck.valid) {
+                    return res.status(400).json({
+                        success: false,
+                        status: permCheck.status || 'missing_permissions',
+                        missingRoutes: permCheck.missingRoutes || [],
+                        error: permCheck.message || 'Este token não possui todas as permissões necessárias na API DKSOFT. Entre em contato com o suporte DKSoft.'
+                    });
+                }
+            }
+            configData.api_token = cleanBodyToken;
+        }
+
         await ConfigService.saveSchoolConfig(configData);
-        res.json({ success: true, message: 'Configurações gravadas com sucesso!' });
+        await ConfigService.updateManagedSchoolsAndFranchise(hashParam, {
+            nome_franquia,
+            schools,
+            sharedConfig: configData
+        });
+
+        const freshConfig = await ConfigService.getSchoolConfig(hashParam);
+        await clearOptionsCache(freshConfig);
+        if (hashParam) delete globalOptionsCache[hashParam];
+
+        res.json({
+            success: true,
+            message: 'Configurações gravadas com sucesso!',
+            is_franchise: !!(freshConfig && freshConfig.is_franchise),
+            nome_franquia: (freshConfig && freshConfig.nome_franquia) || '',
+            suggested_nome_franquia: (freshConfig && freshConfig.suggested_nome_franquia) || '',
+            schools: (freshConfig && freshConfig.schools) || []
+        });
     } catch (err) {
         console.error('Erro ao salvar configuração:', err);
         res.status(500).json({ error: err.message || 'Erro interno ao salvar as configurações.' });
-    }
-});
-
-app.post('/api/config/test', async (req, res) => {
-    const { hash } = req.body;
-    if (!hash) {
-        return res.status(400).json({ error: 'O id da escola é obrigatório para testar conexão.' });
-    }
-
-    try {
-        const schoolConn = await ConfigService.getSchoolConnectionConfig(hash);
-        const testConf = {
-            host: schoolConn.host || '127.0.0.1',
-            port: parseInt(schoolConn.port) || 3050,
-            database: db.decrypt(schoolConn.banco_dk_encrypted),
-            user: schoolConn.user || 'sysdba',
-            password: db.decrypt(schoolConn.senha_dk_encrypted)
-        };
-
-        await db.testConnection(testConf);
-        res.json({ success: true, message: 'Conexão estabelecida com sucesso!' });
-    } catch (err) {
-        console.error('Erro no teste de conexao:', err);
-        res.json({ success: false, error: err.message || 'Falha na conexão' });
     }
 });
 
@@ -2653,7 +2731,12 @@ app.get('/api/info', async (req, res) => {
     try {
         let school = hash ? await ConfigService.getSchoolConfig(hash) : null;
         if (hash && !school) {
-            return res.status(404).json({ error: 'SCHOOL_NOT_FOUND', message: 'Escola não encontrada.' });
+            return res.status(404).json({
+                error: 'SCHOOL_NOT_FOUND',
+                message: 'Escola não encontrada.',
+                blocked: true,
+                blockedMessage: getOfflineMessage(emoji)
+            });
         }
 
         // Verifica se a mensalidade está em dia na abertura do widget (se necessário)
@@ -2666,39 +2749,19 @@ app.get('/api/info', async (req, res) => {
             theme = school.theme || 'indigo';
             id_atendimento = school.id_atendimento ? String(school.id_atendimento).trim() : '';
             nome_fantasia = school.nome_fantasia ? String(school.nome_fantasia).trim() : '';
-            if (school.nome_franquia && school.nome_franquia.trim() !== '') {
+            if (school.is_franchise && school.nome_franquia && school.nome_franquia.trim() !== '') {
                 title = `Assistente ${school.nome_franquia.trim()}`;
             } else {
-                title = `Assistente ${nome_fantasia}`;
+                title = `Assistente ${school.nome_exibicao || nome_fantasia}`;
             }
         }
 
-        if (hash && school) {
-            try {
-                const result = await db.execute(hash, 'SELECT FIRST 1 ID_ATENDIMENTO, NOME_FANTASIA, LOGOTIPO FROM EMPRESA');
-                if (result && result.length > 0) {
-                    if (result[0].NOME_FANTASIA) {
-                        nome_fantasia = result[0].NOME_FANTASIA.toString().trim();
-                    }
-                    if (school.nome_franquia && school.nome_franquia.trim() !== '') {
-                        title = `Assistente ${school.nome_franquia.trim()}`;
-                    } else {
-                        title = `Assistente ${nome_fantasia}`;
-                    }
-                    if (result[0].ID_ATENDIMENTO !== null && result[0].ID_ATENDIMENTO !== undefined) {
-                        id_atendimento = result[0].ID_ATENDIMENTO.toString().trim();
-                    }
-                    if (result[0].LOGOTIPO && Buffer.isBuffer(result[0].LOGOTIPO) && result[0].LOGOTIPO.length > 0) {
-                        const logoBase64 = result[0].LOGOTIPO.toString('base64');
-                        logo = `data:image/png;base64,${logoBase64}`;
-                    }
-                }
-            } catch (err) {
-                console.error('Erro ao buscar NOME_FANTASIA/ID_ATENDIMENTO/LOGOTIPO da EMPRESA para info:', err.message);
-            }
-        }
-
+        const configured = await isChatbotConfigured(school);
         const paymentStatus = getSchoolPaymentStatus(school);
+        const isBlocked = paymentStatus.blocked || !configured;
+        const finalBlockedMessage = paymentStatus.blocked
+            ? paymentStatus.blockedMessage
+            : (!configured ? getOfflineMessage(emoji) : null);
 
         res.json({ 
             title, 
@@ -2706,6 +2769,8 @@ app.get('/api/info', async (req, res) => {
             theme,
             id_atendimento,
             nome_fantasia,
+            is_franchise: !!(school && school.is_franchise),
+            nome_franquia: (school && school.nome_franquia) || '',
             logo,
             widget_position: school ? (school.widget_position || 'right') : 'right',
             widget_text: school ? (school.widget_text || 'Posso ajudar?') : 'Posso ajudar?',
@@ -2714,8 +2779,8 @@ app.get('/api/info', async (req, res) => {
             widget_side: 20,
             widget_bottom: 20,
             overdue: paymentStatus.overdue,
-            blocked: paymentStatus.blocked,
-            blockedMessage: paymentStatus.blockedMessage
+            blocked: isBlocked,
+            blockedMessage: finalBlockedMessage
         });
     } catch (err) {
         console.error('Erro no api/info:', err);
@@ -2731,7 +2796,32 @@ app.post('/api/escola/validar', async (req, res) => {
     }
 
     try {
-        const schoolDetails = await validateSchoolCentral(id_atendimento.trim(), cnpj.trim());
+        let schoolDetails = null;
+
+        // 1. Tenta buscar primeiro na base de configurações já cadastradas (instantâneo, sem timeout externo)
+        try {
+            const cleanInputCnpj = cnpj.replace(/\D/g, '');
+            const existing = await ConfigService.getSchoolConfig(id_atendimento.trim());
+            if (existing) {
+                const cleanExistingCnpj = (existing.cnpj || '').replace(/\D/g, '');
+                if (cleanInputCnpj === cleanExistingCnpj || existing.cnpj === cnpj.trim()) {
+                    schoolDetails = {
+                        id_cliente: existing.id_atendimento,
+                        nome_fantasia: existing.nome_fantasia,
+                        id_atendimento: existing.id_atendimento
+                    };
+                } else {
+                    return res.status(400).json({ error: 'CNPJ incorreto. Se tiver dúvidas, entre em contato com o suporte.' });
+                }
+            }
+        } catch (localCheckErr) {
+            console.warn('[Validation] Erro na verificação local rápida:', localCheckErr.message);
+        }
+
+        // 2. Se não encontrou no banco local, valida na base central dksoft19 (Kinghost)
+        if (!schoolDetails) {
+            schoolDetails = await validateSchoolCentral(id_atendimento.trim(), cnpj.trim());
+        }
         
         // Gera um hash único para a conexão
         const hash = crypto.createHash('sha256').update(schoolDetails.id_atendimento + '_' + schoolDetails.nome_fantasia + '_' + cnpj.trim()).digest('hex');
@@ -2751,55 +2841,72 @@ app.post('/api/escola/validar', async (req, res) => {
             }
         }
 
-        // Parse do host, port e database a partir do banco_dk do dksoft19
-        let host = '127.0.0.1';
-        let port = 3050;
-        let database = schoolDetails.banco_dk;
+        const franchiseCtx = await ConfigService.findFranchiseContextForSchool(schoolDetails.id_cliente);
+        const shouldInheritFranchise = Boolean(franchiseCtx && (!existingConfig || !existingConfig.franquia_id));
+        const tpl = (shouldInheritFranchise && franchiseCtx.templateConfig) ? franchiseCtx.templateConfig : null;
+        const matchedUnit = (shouldInheritFranchise && franchiseCtx.matchedUnit) ? franchiseCtx.matchedUnit : null;
 
-        const matchSlashPortColon = schoolDetails.banco_dk.match(/^([^/]+)\/(\d+):(.+)$/);
-        if (matchSlashPortColon) {
-            host = matchSlashPortColon[1];
-            port = parseInt(matchSlashPortColon[2]);
-            database = matchSlashPortColon[3];
-        } else {
-            const matchHostColon = schoolDetails.banco_dk.match(/^([^:]{2,}):(.+)$/);
-            if (matchHostColon) {
-                host = matchHostColon[1];
-                database = matchHostColon[2];
-            }
-        }
-
-        const database_path = ConfigService.encrypt(database);
-        const db_password = ConfigService.encrypt(schoolDetails.senha_dk);
-
-        // Salva ou atualiza a escola no banco central (preserva configurações anteriores se existirem)
+        // Salva ou atualiza a escola no banco central (preserva configurações anteriores se existirem, ou herda da franquia)
         const configData = existingConfig ? {
             ...existingConfig,
             id_atendimento: schoolDetails.id_cliente,
             hash: hash,
             cnpj: cnpj.trim(),
             nome_fantasia: schoolDetails.nome_fantasia,
-            host,
-            port,
-            database_path,
-            db_user: schoolDetails.usuario_dk,
-            db_password
+            ...(tpl ? {
+                validador_certificado_link: tpl.validador_certificado_link || existingConfig.validador_certificado_link || 'https://suportedksoft.com.br/certificado/',
+                theme: tpl.theme || existingConfig.theme || 'indigo',
+                emoji: tpl.emoji || existingConfig.emoji || '🤖',
+                show_financeiro: tpl.show_financeiro !== 0 && tpl.show_financeiro !== false,
+                show_horarios: tpl.show_horarios !== 0 && tpl.show_horarios !== false,
+                show_boletim: tpl.show_boletim !== 0 && tpl.show_boletim !== false,
+                show_plataforma: tpl.show_plataforma !== 0 && tpl.show_plataforma !== false,
+                show_conteudo: tpl.show_conteudo !== 0 && tpl.show_conteudo !== false,
+                show_validador: tpl.show_validador !== 0 && tpl.show_validador !== false,
+                show_interessados: tpl.show_interessados !== 0 && tpl.show_interessados !== false,
+                show_todas_parcelas: tpl.show_todas_parcelas !== 0 && tpl.show_todas_parcelas !== false,
+                widget_position: tpl.widget_position || existingConfig.widget_position || 'right',
+                widget_text: tpl.widget_text || existingConfig.widget_text || 'Posso ajudar?'
+            } : {}),
+            ...(matchedUnit ? {
+                api_token: existingConfig.api_token || matchedUnit.api_token || '',
+                cadastro_interessados_link: existingConfig.cadastro_interessados_link || matchedUnit.cadastro_interessados_link || '',
+                atendimento_numero: existingConfig.atendimento_numero || matchedUnit.atendimento_numero || ''
+            } : {})
         } : {
             id_atendimento: schoolDetails.id_cliente,
             hash: hash,
             cnpj: cnpj.trim(),
             nome_fantasia: schoolDetails.nome_fantasia,
             portal_aluno_link: 'https://portal.dksoft.com.br/',
-            theme: 'indigo',
-            emoji: '🤖',
-            host,
-            port,
-            database_path,
-            db_user: schoolDetails.usuario_dk,
-            db_password
+            validador_certificado_link: (tpl && tpl.validador_certificado_link && tpl.validador_certificado_link.trim()) ? tpl.validador_certificado_link.trim() : 'https://suportedksoft.com.br/certificado/',
+            theme: tpl ? (tpl.theme || 'indigo') : 'indigo',
+            emoji: tpl ? (tpl.emoji || '🤖') : '🤖',
+            show_financeiro: tpl ? (tpl.show_financeiro !== 0 && tpl.show_financeiro !== false) : true,
+            show_horarios: tpl ? (tpl.show_horarios !== 0 && tpl.show_horarios !== false) : true,
+            show_boletim: tpl ? (tpl.show_boletim !== 0 && tpl.show_boletim !== false) : true,
+            show_plataforma: tpl ? (tpl.show_plataforma !== 0 && tpl.show_plataforma !== false) : true,
+            show_conteudo: tpl ? (tpl.show_conteudo !== 0 && tpl.show_conteudo !== false) : true,
+            show_validador: tpl ? (tpl.show_validador !== 0 && tpl.show_validador !== false) : true,
+            show_interessados: tpl ? (tpl.show_interessados !== 0 && tpl.show_interessados !== false) : true,
+            show_todas_parcelas: tpl ? (tpl.show_todas_parcelas !== 0 && tpl.show_todas_parcelas !== false) : true,
+            widget_position: tpl ? (tpl.widget_position || 'right') : 'right',
+            widget_text: tpl ? (tpl.widget_text || 'Posso ajudar?') : 'Posso ajudar?',
+            api_token: matchedUnit ? (matchedUnit.api_token || '') : undefined,
+            cadastro_interessados_link: matchedUnit ? (matchedUnit.cadastro_interessados_link || '') : '',
+            atendimento_numero: matchedUnit ? (matchedUnit.atendimento_numero || '') : ''
         };
 
         await ConfigService.saveSchoolConfig(configData);
+
+        if (shouldInheritFranchise && franchiseCtx.franquia_id) {
+            const centralPool = ConfigService.getCentralPool();
+            await centralPool.execute(
+                'UPDATE escola_configs SET franquia_id = ? WHERE id_atendimento = ? AND franquia_id IS NULL',
+                [franchiseCtx.franquia_id, schoolDetails.id_cliente]
+            );
+            await ConfigService.invalidateFranchiseCaches(franchiseCtx.franquia_id, [schoolDetails.id_cliente, hash]);
+        }
 
         // Não inicializa o WhatsApp automaticamente no login; aguarda a ativação manual pelo painel config.
         const savedConfig = await ConfigService.getSchoolConfig(hash);
@@ -3077,6 +3184,26 @@ async function initWhatsApp(schoolHash, schoolConfig) {
                     if (paymentStatus.blocked) {
                         console.log(`[WhatsApp - ${schoolHash}] Mensagem de WhatsApp de ${remoteJid} ignorada: chatbot bloqueado.`);
                         return;
+                    }
+                    const configured = await isChatbotConfigured(school);
+                    if (!configured) {
+                        if (!sessions[remoteJid]) {
+                            sessions[remoteJid] = { step: 'UNCONFIGURED_BLOCKED', blockedNotified: true };
+                            const offlineMsg = getOfflineMessage((school && school.emoji) || '🤖');
+                            sendingAutomatedFor.add(remoteJid);
+                            try {
+                                await queueSendMessage(schoolHash, async () => {
+                                    await sock.sendMessage(remoteJid, { text: offlineMsg });
+                                });
+                            } finally {
+                                setTimeout(() => sendingAutomatedFor.delete(remoteJid), 2000);
+                            }
+                        }
+                        console.log(`[WhatsApp - ${schoolHash}] Chatbot sem configuração para ${remoteJid}.`);
+                        return;
+                    }
+                    if (sessions[remoteJid] && sessions[remoteJid].step === 'UNCONFIGURED_BLOCKED') {
+                        delete sessions[remoteJid];
                     }
                 } catch (payErr) {
                     console.error(`[WhatsApp - ${schoolHash}] Erro ao verificar pagamento no messages.upsert:`, payErr.message);

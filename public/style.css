@@ -8,6 +8,7 @@
 @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap');
 
 :root {
+    color-scheme: light only;
     --bg-color: #f3f4f6;
     --primary-gradient: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
     --secondary-gradient: linear-gradient(135deg, #0284c7 0%, #0284c7 100%);
@@ -509,11 +510,11 @@ body {
     position: absolute;
     bottom: 50px;
     left: 0;
-    width: 100%;
-    z-index: 10;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
+    width: auto;
+    z-index: 20;
+    display: grid;
+    grid-template-columns: repeat(5, 38px);
+    gap: 6px;
     padding: 12px;
     background: #ffffff;
     border: 1px solid rgba(0, 0, 0, 0.1);
@@ -522,14 +523,21 @@ body {
     animation: fadeIn 0.2s ease-out;
 }
 .emoji-option {
+    width: 38px;
+    height: 38px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     font-size: 20px;
+    line-height: 1;
     cursor: pointer;
-    padding: 4px;
-    border-radius: 6px;
-    transition: background 0.2s ease;
+    padding: 0;
+    border-radius: 8px;
+    transition: background 0.2s ease, transform 0.15s ease;
 }
 .emoji-option:hover {
-    background: rgba(99, 102, 241, 0.1);
+    background: rgba(99, 102, 241, 0.12);
+    transform: scale(1.08);
 }
 
 /* Custom form-select styles */
@@ -577,59 +585,116 @@ body.iframe-mode .container {
 }
 
 /* Blocos de Configuração Administrativa */
-.admin-card {
-    padding: 30px;
+body.admin-panel-active {
+    align-items: flex-start;
+    padding: 20px 0 36px 0;
+    overflow-x: clip;
+}
+
+#configSection.admin-card {
+    padding: 24px 28px 28px 28px;
     display: flex;
     flex-direction: column;
-    gap: 20px;
-    height: 95vh;
-    max-height: 95vh;
+    gap: 18px;
+    height: auto;
+    max-height: none;
     max-width: 1400px !important;
     width: 95% !important;
     box-sizing: border-box;
+    overflow: visible !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: rgba(255, 255, 255, 0.82);
+}
+
+/* Header fixo e flutuante no topo do painel */
+.admin-header-floating {
+    position: sticky;
+    top: 12px;
+    z-index: 950;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px;
+    width: 100%;
+    padding: 16px 20px;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(79, 70, 229, 0.14);
+    border-radius: 18px;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+    box-sizing: border-box;
+}
+
+.admin-header-brand {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    flex: 1 1 320px;
+}
+
+.admin-header-brand h2 {
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin: 0;
+    line-height: 1.25;
+}
+
+.admin-header-brand p {
+    font-size: 13px;
+    color: var(--text-secondary);
+    margin: 0;
+}
+
+.admin-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.admin-header-actions .btn-save {
+    width: auto !important;
+    margin: 0 !important;
+    padding: 10px 20px !important;
+    font-size: 14px !important;
+    white-space: nowrap;
+}
+
+.admin-header-actions .btn-back {
+    width: auto !important;
+    margin: 0 !important;
+    padding: 9px 14px !important;
+    font-size: 13px !important;
+    white-space: nowrap;
 }
 
 .admin-dashboard-grid {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 24px;
+    gap: 20px;
     align-items: stretch;
-    margin-top: 15px;
-    height: calc(100vh - 180px);
-    min-height: 480px;
+    margin-top: 4px;
+    height: auto;
+    min-height: 0;
 }
 
 .admin-dashboard-col {
-    background: rgba(255, 255, 255, 0.45);
+    background: rgba(255, 255, 255, 0.72);
     border: 1px solid var(--border-color);
     border-radius: 20px;
-    padding: 24px;
+    padding: 22px;
     display: flex;
     flex-direction: column;
-    gap: 18px;
-    height: 100%;
-    overflow-y: auto;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.01);
+    gap: 16px;
+    height: auto;
+    overflow: visible;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.02);
     box-sizing: border-box;
-}
-
-.admin-dashboard-col--full-height {
-    height: 80vh;
-    max-height: 80vh;
-}
-
-.admin-dashboard-col::-webkit-scrollbar {
-    width: 6px;
-}
-.admin-dashboard-col::-webkit-scrollbar-track {
-    background: transparent;
-}
-.admin-dashboard-col::-webkit-scrollbar-thumb {
-    background: rgba(0, 0, 0, 0.08);
-    border-radius: 10px;
-}
-.admin-dashboard-col::-webkit-scrollbar-thumb:hover {
-    background: rgba(0, 0, 0, 0.15);
 }
 
 .config-block-title {
@@ -637,7 +702,7 @@ body.iframe-mode .container {
     font-weight: 600;
     color: var(--text-primary);
     margin-bottom: 5px;
-    border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+    border-bottom: 1px solid rgba(0, 0, 0, 0.06);
     padding-bottom: 8px;
     display: flex;
     align-items: center;
@@ -654,6 +719,663 @@ body.iframe-mode .container {
   color: #adb5bd;          /* cinza mais claro para o placeholder */
 }
 
+/* Escolas & Franquia no Painel Admin (Topo) */
+.schools-section {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid var(--border-color);
+    border-radius: 20px;
+    padding: 20px 22px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.02);
+}
+
+.schools-section-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.schools-section-title-group {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.schools-count-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 999px;
+    background: rgba(79, 70, 229, 0.12);
+    color: #4f46e5;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.franchise-mode-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.12);
+    color: #047857;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.btn-add-school {
+    background: var(--primary-gradient);
+    color: #ffffff;
+    border: none;
+    border-radius: 12px;
+    padding: 10px 18px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(79, 70, 229, 0.22);
+    transition: all 0.2s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.btn-add-school:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(79, 70, 229, 0.3);
+}
+
+.btn-add-school:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/* Nome da franquia alinhado perto do texto */
+.franchise-name-box {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 18px;
+    background: rgba(79, 70, 229, 0.05);
+    border: 1px solid rgba(79, 70, 229, 0.18);
+    border-radius: 14px;
+    padding: 12px 16px;
+}
+
+.franchise-name-box-label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 0 0 auto;
+    max-width: 340px;
+}
+
+.franchise-name-box label {
+    font-size: 12px;
+    font-weight: 700;
+    color: #312e81;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.franchise-name-box input {
+    flex: 0 1 380px;
+    width: 360px;
+    max-width: 100%;
+    min-width: 240px;
+    background: #ffffff;
+    border: 1px solid rgba(79, 70, 229, 0.28);
+    padding: 10px 14px;
+    border-radius: 10px;
+    color: var(--text-primary);
+    font-size: 14px;
+    font-weight: 600;
+    outline: none;
+    transition: all 0.2s ease;
+}
+
+.franchise-name-box input:focus {
+    border-color: #4f46e5;
+    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
+}
+
+/* Barra de pesquisa / filtro de unidades */
+.schools-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.schools-search-wrap {
+    position: relative;
+    flex: 1 1 280px;
+    max-width: 440px;
+}
+
+.schools-search-icon {
+    position: absolute;
+    left: 13px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 14px;
+    color: #94a3b8;
+    pointer-events: none;
+}
+
+.schools-search-input {
+    width: 100%;
+    background: #ffffff;
+    border: 1px solid rgba(0, 0, 0, 0.1);
+    border-radius: 999px;
+    padding: 9px 14px 9px 36px;
+    font-size: 13px;
+    color: var(--text-primary);
+    outline: none;
+    transition: all 0.2s ease;
+}
+
+.schools-search-input:focus {
+    border-color: #4f46e5;
+    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+}
+
+.schools-filter-count {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-secondary);
+}
+
+/* Lista horizontal e comprida de escolas */
+.schools-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.schools-empty-state {
+    border: 1.5px dashed rgba(79, 70, 229, 0.28);
+    border-radius: 14px;
+    padding: 22px;
+    text-align: center;
+    font-size: 14px;
+    color: var(--text-secondary);
+    line-height: 1.6;
+    background: rgba(255, 255, 255, 0.75);
+}
+
+.school-item-card {
+    background: #ffffff;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    border-radius: 16px;
+    padding: 16px 20px;
+    display: grid;
+    grid-template-columns: minmax(320px, 1.35fr) minmax(350px, 1.55fr) auto;
+    align-items: center;
+    gap: 18px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+
+.school-item-card:hover {
+    border-color: rgba(79, 70, 229, 0.26);
+    box-shadow: 0 6px 20px rgba(79, 70, 229, 0.07);
+}
+
+.school-item-card.school-card-invalid {
+    background: #eef2f6;
+    border-color: #cbd5e1;
+    box-shadow: none;
+}
+
+.school-item-card.school-card-invalid .school-order-badge {
+    background: #94a3b8;
+    color: #ffffff;
+    box-shadow: none;
+}
+
+.school-item-card.school-card-invalid .school-item-name {
+    color: #64748b;
+}
+
+.school-item-card.school-card-invalid .school-token-pill {
+    background: #e2e8f0;
+    color: #64748b;
+}
+
+.school-item-card.school-card-invalid .school-sub-field input {
+    background: #e2e8f0;
+    color: #475569;
+}
+
+.school-item-card.school-card-invalid .school-link-summary {
+    background: #e2e8f0;
+}
+
+.school-row-identity {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+    flex-wrap: wrap;
+}
+
+.school-identity-main {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+    flex: 1 1 180px;
+}
+
+.school-identity-health {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 5px;
+    flex-shrink: 0;
+}
+
+.school-health-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    background: #f1f5f9;
+    color: #64748b;
+    border: 1px solid rgba(0, 0, 0, 0.07);
+    white-space: nowrap;
+}
+
+.school-health-badge.checking {
+    background: rgba(245, 158, 11, 0.14);
+    color: #b45309;
+    border-color: rgba(245, 158, 11, 0.25);
+}
+
+.school-health-badge.valid {
+    background: rgba(16, 185, 129, 0.12);
+    color: #047857;
+    border-color: rgba(16, 185, 129, 0.26);
+}
+
+.school-health-badge.invalid {
+    background: rgba(100, 116, 139, 0.16);
+    color: #475569;
+    border-color: rgba(100, 116, 139, 0.3);
+}
+
+.btn-test-school-token {
+    background: rgba(79, 70, 229, 0.08);
+    color: #4f46e5;
+    border: 1px solid rgba(79, 70, 229, 0.24);
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.2s ease;
+}
+
+.btn-test-school-token:hover:not(:disabled) {
+    background: #4f46e5;
+    color: #ffffff;
+}
+
+.btn-test-school-token:disabled {
+    opacity: 0.65;
+    cursor: wait;
+}
+
+.school-order-badge {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: #fbbf24;
+    color: #1e293b;
+    font-size: 13px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    box-shadow: 0 2px 6px rgba(245, 158, 11, 0.25);
+}
+
+.school-item-title-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+.school-item-name {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-primary);
+    word-break: break-word;
+    line-height: 1.3;
+}
+
+.school-token-pill {
+    display: inline-block;
+    width: fit-content;
+    font-family: monospace;
+    font-size: 12px;
+    color: #4b5563;
+    background: #f3f4f6;
+    border: 1px solid rgba(0, 0, 0, 0.06);
+    padding: 2px 8px;
+    border-radius: 6px;
+}
+
+.school-item-fields {
+    display: grid;
+    grid-template-columns: minmax(190px, 0.9fr) minmax(240px, 1.3fr);
+    gap: 14px;
+    align-items: start;
+}
+
+.school-sub-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+.school-sub-field label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+}
+
+.school-sub-field input {
+    background: #f9fafb;
+    border: 1px solid rgba(0, 0, 0, 0.1);
+    padding: 8px 11px;
+    border-radius: 9px;
+    color: var(--text-primary);
+    font-size: 13px;
+    outline: none;
+    transition: all 0.2s ease;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.school-sub-field input:focus {
+    background: #ffffff;
+    border-color: #4f46e5;
+    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+}
+
+.school-link-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: #f8fafc;
+    border: 1px solid rgba(0, 0, 0, 0.07);
+    border-radius: 9px;
+    padding: 6px 10px;
+}
+
+.school-link-badge {
+    font-size: 12px;
+    font-weight: 600;
+    color: #059669;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.school-link-badge.custom {
+    color: #4f46e5;
+}
+
+.school-link-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.school-cadastro-editor {
+    display: none;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 4px;
+}
+
+.school-cadastro-editor.open {
+    display: flex;
+}
+
+.school-row-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+}
+
+.btn-remove-school {
+    background: rgba(239, 68, 68, 0.08);
+    color: #ef4444;
+    border: 1px solid rgba(239, 68, 68, 0.22);
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: all 0.2s ease;
+}
+
+.btn-remove-school:hover:not(:disabled) {
+    background: #ef4444;
+    color: #ffffff;
+}
+
+.btn-remove-school:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/* Melhorias visuais nas colunas abaixo */
+.appearance-row {
+    display: grid;
+    grid-template-columns: 1fr 110px;
+    gap: 12px;
+    align-items: end;
+}
+
+.option-toggle-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.option-toggle-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: rgba(255, 255, 255, 0.85);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    border-radius: 11px;
+    padding: 10px 12px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-primary);
+    transition: border-color 0.2s ease, background 0.2s ease;
+    text-transform: none !important;
+}
+
+.option-toggle-item:hover {
+    background: #ffffff;
+    border-color: rgba(79, 70, 229, 0.25);
+}
+
+.option-toggle-item input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    cursor: pointer;
+    accent-color: #4f46e5;
+    flex-shrink: 0;
+}
+
+.advanced-links-details {
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 10px 14px;
+}
+
+.advanced-links-details summary {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+    cursor: pointer;
+    user-select: none;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.advanced-links-details summary::-webkit-details-marker {
+    display: none;
+}
+
+.advanced-links-details summary::after {
+    content: '▾';
+    font-size: 12px;
+    color: var(--text-secondary);
+    transition: transform 0.2s ease;
+}
+
+.advanced-links-details[open] summary::after {
+    transform: rotate(180deg);
+}
+
+.advanced-links-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+/* Preview ao vivo do Widget */
+.widget-preview-box {
+    background: linear-gradient(180deg, rgba(241, 245, 249, 0.95) 0%, rgba(226, 232, 240, 0.75) 100%);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    border-radius: 14px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.widget-preview-stage {
+    position: relative;
+    height: 82px;
+    background: #ffffff;
+    border-radius: 10px;
+    border: 1px dashed rgba(0, 0, 0, 0.1);
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    padding: 10px 14px;
+    overflow: hidden;
+}
+
+.widget-preview-stage.pos-left {
+    justify-content: flex-start;
+}
+
+.widget-preview-cluster {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.widget-preview-stage.pos-left .widget-preview-cluster {
+    flex-direction: row-reverse;
+}
+
+.widget-preview-bubble {
+    background: #ffffff;
+    color: #0f172a;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.08);
+    padding: 6px 12px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 600;
+    max-width: 175px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.widget-preview-launcher {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: var(--primary-gradient);
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+    flex-shrink: 0;
+}
+
+.unsaved-badge {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    background: rgba(245, 158, 11, 0.14);
+    color: #b45309;
+    border: 1px solid rgba(245, 158, 11, 0.3);
+    padding: 7px 12px;
+    border-radius: 10px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.unsaved-badge.visible {
+    display: inline-flex;
+}
+
+/* Responsividade do painel */
+@media (max-width: 1120px) {
+    .school-item-card {
+        grid-template-columns: 1fr auto;
+    }
+    .school-item-fields {
+        grid-column: 1 / -1;
+        order: 3;
+    }
+}
 
 @media (max-width: 1024px) {
     #configSection.admin-card {
@@ -669,6 +1391,7 @@ body.iframe-mode .container {
         overflow: visible !important;
     }
 }
+
 @media (max-width: 768px) {
     #configSection.admin-card {
         height: auto !important;
@@ -676,25 +1399,32 @@ body.iframe-mode .container {
         padding: 16px !important;
         gap: 16px !important;
     }
-    .admin-header {
-        flex-direction: column !important;
-        align-items: flex-start !important;
-        gap: 12px !important;
-        padding-bottom: 12px !important;
-        margin-bottom: 5px !important;
+    .admin-header-floating {
+        position: sticky;
+        top: 8px;
+        z-index: 950;
+        padding: 10px 14px;
+        gap: 8px;
+        border-radius: 14px;
     }
-    .admin-header > div:last-child {
-        width: 100% !important;
-        display: flex !important;
-        gap: 8px !important;
+    .admin-header-brand {
+        flex: 1 1 100%;
     }
-    .admin-header .btn-back {
-        flex: 1 !important;
-        width: auto !important;
-        margin: 0 !important;
+    .admin-header-brand h2 {
+        font-size: 16px;
+    }
+    .admin-header-brand p {
+        display: none;
+    }
+    .admin-header-actions {
+        width: 100%;
+        gap: 8px;
+    }
+    .admin-header-actions .btn-save,
+    .admin-header-actions .btn-back {
+        flex: 1 1 auto !important;
+        padding: 8px 12px !important;
         font-size: 13px !important;
-        padding: 8px 10px !important;
-        white-space: nowrap !important;
     }
     .admin-dashboard-grid {
         grid-template-columns: 1fr;
@@ -707,11 +1437,31 @@ body.iframe-mode .container {
         padding: 16px !important;
         gap: 14px !important;
     }
-    .btn-row-bottom {
-        padding: 12px 16px !important;
-        justify-content: center !important;
+    .school-item-card {
+        grid-template-columns: 1fr;
+        gap: 12px;
     }
-    .btn-row-bottom #saveBtn {
-        width: 100% !important;
+    .school-identity-health {
+        flex-direction: row;
+        align-items: center;
+    }
+    .school-item-fields {
+        grid-template-columns: 1fr;
+    }
+    .school-row-actions {
+        justify-content: flex-start;
+    }
+}
+
+@media (max-width: 600px) {
+    .appearance-row {
+        grid-template-columns: 1fr;
+    }
+    .franchise-name-box {
+        gap: 10px;
+    }
+    .franchise-name-box input {
+        width: 100%;
+        flex: 1 1 100%;
     }
 }
