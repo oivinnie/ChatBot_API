@@ -341,7 +341,7 @@ async function saveConfig(req, res) {
             nome_fantasia: config.nome_fantasia,
             portal_aluno_link: portal_aluno_link ? portal_aluno_link.trim() : '',
             cadastro_interessados_link: cadastro_interessados_link !== undefined ? cadastro_interessados_link.trim() : (config.cadastro_interessados_link || ''),
-            validador_certificado_link: (validador_certificado_link && validador_certificado_link.trim()) ? validador_certificado_link.trim() : schoolModel.DEFAULT_VALIDADOR_CERTIFICADO_LINK,
+            validador_certificado_link: schoolModel.DEFAULT_VALIDADOR_CERTIFICADO_LINK,
             theme: theme || 'indigo',
             emoji: emoji || '🤖',
             show_financeiro: show_financeiro !== false,

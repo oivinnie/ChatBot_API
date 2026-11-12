@@ -152,7 +152,7 @@ async function getGreetingMessage(hash, studentId = null, studentName = null) {
 
     const extraButtons = [];
     if (!studentId) {
-        if (config.show_validador !== false && config.validador_certificado_link) {
+        if (config.show_validador !== false) {
             extraButtons.push({ id: 'validador', label: 'Validador de Certificado', url: null });
         }
         if (config.show_interessados !== false && config.cadastro_interessados_link) {
@@ -805,8 +805,7 @@ async function handleWelcomeStep(session, cleanText) {
     }
 
     if (selectedOption.id === 'validador') {
-        const config = (await schoolModel.getSchoolConfig(session.hash)) || {};
-        const link = formatUrl((config.validador_certificado_link && config.validador_certificado_link.trim()) || schoolModel.DEFAULT_VALIDADOR_CERTIFICADO_LINK);
+        const link = formatUrl(schoolModel.DEFAULT_VALIDADOR_CERTIFICADO_LINK);
         const greeting = await getGreetingMessage(session.hash, session.student ? session.student.id : null, session.student ? session.student.nome : null);
         return {
             response: `Clique no link a seguir para validar seu certificado:\n[Validador de certificado](${link})`,

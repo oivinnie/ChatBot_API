@@ -68,7 +68,6 @@ const schoolsListEl = document.getElementById('schoolsList');
 
 const botEmoji = document.getElementById('botEmoji');
 const portalAlunoLink = document.getElementById('portalAlunoLink');
-const validadorCertificadoLink = document.getElementById('validadorCertificadoLink');
 const themeSelect = document.getElementById('themeSelect');
 
 const showFinanceiro = document.getElementById('showFinanceiro');
@@ -189,7 +188,6 @@ function logoutSchool() {
 function disableConfigFields(disabled) {
     const fields = [
         addSchoolBtn, franchiseNameInput, schoolSearchInput,
-        validadorCertificadoLink,
         themeSelect, botEmoji, showFinanceiro,
         showBoletim,
         showValidador, showPortalAluno, showInteressados, showTodasParcelas, widgetPosition, widgetText, saveBtn,
@@ -640,7 +638,6 @@ async function loadConfig() {
             portalAlunoLink.value = config.portal_aluno_link || '';
             portalAlunoLink.readOnly = true;
         }
-        if (validadorCertificadoLink) validadorCertificadoLink.value = config.validador_certificado_link || 'https://suportedksoft.com.br/certificado/';
         if (themeSelect) themeSelect.value = config.theme || 'indigo';
         if (botEmoji) botEmoji.value = config.emoji || '🤖';
         
@@ -983,12 +980,6 @@ async function saveConfig() {
     }
 
     setButtonsState(true, 'Salvando...');
-    
-    const defaultValidador = 'https://suportedksoft.com.br/certificado/';
-    const resolvedValidador = (validadorCertificadoLink && validadorCertificadoLink.value.trim()) || defaultValidador;
-    if (validadorCertificadoLink && !validadorCertificadoLink.value.trim()) {
-        validadorCertificadoLink.value = defaultValidador;
-    }
 
     const configData = {
         hash: hash,
@@ -999,7 +990,7 @@ async function saveConfig() {
             atendimento_numero: (s.atendimento_numero || '').replace(/\D/g, '')
         })),
         portal_aluno_link: portalAlunoLink ? portalAlunoLink.value : '',
-        validador_certificado_link: resolvedValidador,
+        validador_certificado_link: 'https://suportedksoft.com.br/certificado/',
         theme: themeSelect ? themeSelect.value : 'indigo',
         emoji: botEmoji ? botEmoji.value : '🤖',
         show_financeiro: showFinanceiro ? showFinanceiro.checked : true,
@@ -1085,9 +1076,6 @@ if (franchiseNameInput) {
 [showFinanceiro, showBoletim, showValidador, showPortalAluno, showInteressados, showTodasParcelas].forEach(cb => {
     if (cb) cb.addEventListener('change', () => markDirty(true));
 });
-if (validadorCertificadoLink) {
-    validadorCertificadoLink.addEventListener('input', () => markDirty(true));
-}
 if (widgetPosition) {
     widgetPosition.addEventListener('change', () => {
         updateWidgetPreview();
