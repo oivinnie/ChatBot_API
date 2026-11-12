@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS `escola_configs` (
   `status` varchar(20) DEFAULT 'ativo',
   `franquia_id` int(11) DEFAULT NULL,
   `api_token` varchar(255) DEFAULT NULL,
-  `portal_aluno_link` varchar(255) DEFAULT 'https://portal.dksoft.com.br/',
+  `portal_aluno_link` varchar(255) DEFAULT '',
   `cadastro_interessados_link` varchar(255) DEFAULT '',
   `validador_certificado_link` varchar(255) DEFAULT '',
   `theme` varchar(50) DEFAULT 'indigo',
@@ -106,8 +106,8 @@ CREATE TABLE IF NOT EXISTS `franquia_escolas` (
 --
 
 INSERT INTO `escola_configs` (`id_atendimento`, `hash`, `cnpj`, `nome_fantasia`, `status`, `api_token`, `portal_aluno_link`, `cadastro_interessados_link`, `validador_certificado_link`, `theme`, `emoji`, `show_financeiro`, `show_horarios`, `show_boletim`, `show_plataforma`, `show_conteudo`, `show_validador`, `show_interessados`, `atendimento_numero`, `widget_position`, `created_at`, `updated_at`, `widget_text`) VALUES
-(32248, 'cc79bf910c8d6c117e1ec4186ea260d9c3ead3c85deb5d7adb559a13d98295ff', '37.156.667/0001-98', 'LARISSA DKSOFT TESTE', 'ativo', NULL, 'https://portal.dksoft.com.br/', 'https://site.com/cadastro', 'https://site.com/validar', 'pink', '🎓', 1, 1, 1, 1, 1, 1, 1, '11994294119', 'right', '2026-07-06 15:10:22', '2026-07-06 18:35:26', 'Posso ajudar?'),
-(34380, 'a73e2ec541aeb85540994549b4dbb4ee097fd6e5093e1d452fdc4e1dd4690775', '83.238.411/0001-47', 'LUIGI CURSOS', 'ativo', NULL, 'https://portal.dksoft.com.br/', '', '', 'indigo', '🤖', 1, 1, 1, 1, 1, 1, 1, '', 'right', '2026-07-06 15:10:22', '2026-07-06 15:10:22', 'Posso ajudar?');
+(32248, 'cc79bf910c8d6c117e1ec4186ea260d9c3ead3c85deb5d7adb559a13d98295ff', '37.156.667/0001-98', 'LARISSA DKSOFT TESTE', 'ativo', NULL, '', 'https://site.com/cadastro', 'https://site.com/validar', 'pink', '🎓', 1, 1, 1, 1, 1, 1, 1, '11994294119', 'right', '2026-07-06 15:10:22', '2026-07-06 18:35:26', 'Posso ajudar?'),
+(34380, 'a73e2ec541aeb85540994549b4dbb4ee097fd6e5093e1d452fdc4e1dd4690775', '83.238.411/0001-47', 'LUIGI CURSOS', 'ativo', NULL, '', '', '', 'indigo', '🤖', 1, 1, 1, 1, 1, 1, 1, '', 'right', '2026-07-06 15:10:22', '2026-07-06 15:10:22', 'Posso ajudar?');
 
 --
 -- Restrições para tabelas despejadas

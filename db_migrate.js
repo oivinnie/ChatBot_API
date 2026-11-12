@@ -95,6 +95,14 @@ async function main() {
             console.log('Column show_todas_parcelas already exists.');
         }
 
+        if (!columnNames.includes('show_plataforma')) {
+            console.log('Adding column show_plataforma...');
+            await connection.execute('ALTER TABLE escola_configs ADD COLUMN show_plataforma TINYINT(1) DEFAULT 1');
+            console.log('Column show_plataforma added successfully.');
+        } else {
+            console.log('Column show_plataforma already exists.');
+        }
+
         console.log('Checking if table franquia_escolas exists...');
         await connection.execute(`
             CREATE TABLE IF NOT EXISTS franquia_escolas (

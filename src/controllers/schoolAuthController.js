@@ -124,7 +124,7 @@ async function validateSchool(req, res) {
             hash: hash,
             cnpj: schoolDetails.cnpj || cleanInputDoc,
             nome_fantasia: schoolDetails.nome_fantasia,
-            portal_aluno_link: 'https://portal.dksoft.com.br/',
+            portal_aluno_link: schoolModel.buildDefaultPortalAlunoLink(schoolDetails.id_cliente),
             validador_certificado_link: (tpl && tpl.validador_certificado_link && tpl.validador_certificado_link.trim()) ? tpl.validador_certificado_link.trim() : schoolModel.DEFAULT_VALIDADOR_CERTIFICADO_LINK,
             theme: tpl ? (tpl.theme || 'indigo') : 'indigo',
             emoji: tpl ? (tpl.emoji || '🤖') : '🤖',

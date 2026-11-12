@@ -74,6 +74,7 @@ const themeSelect = document.getElementById('themeSelect');
 const showFinanceiro = document.getElementById('showFinanceiro');
 const showBoletim = document.getElementById('showBoletim');
 const showValidador = document.getElementById('showValidador');
+const showPortalAluno = document.getElementById('showPortalAluno');
 const showInteressados = document.getElementById('showInteressados');
 const showTodasParcelas = document.getElementById('showTodasParcelas');
 
@@ -191,7 +192,7 @@ function disableConfigFields(disabled) {
         validadorCertificadoLink,
         themeSelect, botEmoji, showFinanceiro,
         showBoletim,
-        showValidador, showInteressados, showTodasParcelas, widgetPosition, widgetText, saveBtn,
+        showValidador, showPortalAluno, showInteressados, showTodasParcelas, widgetPosition, widgetText, saveBtn,
         document.getElementById('waRefreshBtn'), document.getElementById('waDisconnectBtn')
     ];
     fields.forEach(field => {
@@ -646,6 +647,7 @@ async function loadConfig() {
         if (showFinanceiro) showFinanceiro.checked = config.show_financeiro !== false;
         if (showBoletim) showBoletim.checked = config.show_boletim !== false;
         if (showValidador) showValidador.checked = config.show_validador !== false;
+        if (showPortalAluno) showPortalAluno.checked = config.show_plataforma !== false;
         if (showInteressados) showInteressados.checked = config.show_interessados !== false;
         if (showTodasParcelas) showTodasParcelas.checked = config.show_todas_parcelas !== false;
 
@@ -969,7 +971,7 @@ async function saveConfig() {
     if (!hash) return;
     
     // Validar se ao menos 1 checkbox esta marcado
-    if (!showFinanceiro.checked && !showBoletim.checked && !showValidador.checked && !showInteressados.checked) {
+    if (!showFinanceiro.checked && !showBoletim.checked && !showValidador.checked && !showPortalAluno.checked && !showInteressados.checked) {
         showAlert('error', 'Selecione pelo menos uma opção para ser exibida no chatbot.');
         return;
     }
@@ -1003,6 +1005,7 @@ async function saveConfig() {
         show_financeiro: showFinanceiro ? showFinanceiro.checked : true,
         show_boletim: showBoletim ? showBoletim.checked : true,
         show_validador: showValidador ? showValidador.checked : true,
+        show_plataforma: showPortalAluno ? showPortalAluno.checked : true,
         show_interessados: showInteressados ? showInteressados.checked : true,
         show_todas_parcelas: showTodasParcelas ? showTodasParcelas.checked : true,
         widget_position: widgetPosition ? widgetPosition.value : 'right',
@@ -1079,7 +1082,7 @@ if (franchiseNameInput) {
         markDirty(true);
     });
 }
-[showFinanceiro, showBoletim, showValidador, showInteressados, showTodasParcelas].forEach(cb => {
+[showFinanceiro, showBoletim, showValidador, showPortalAluno, showInteressados, showTodasParcelas].forEach(cb => {
     if (cb) cb.addEventListener('change', () => markDirty(true));
 });
 if (validadorCertificadoLink) {

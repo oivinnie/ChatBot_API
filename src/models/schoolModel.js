@@ -64,6 +64,9 @@ async function ensureSchemaReady() {
                 if (!eColNames.includes('show_todas_parcelas')) {
                     await pool.execute('ALTER TABLE escola_configs ADD COLUMN show_todas_parcelas TINYINT(1) DEFAULT 1');
                 }
+                if (!eColNames.includes('show_plataforma')) {
+                    await pool.execute('ALTER TABLE escola_configs ADD COLUMN show_plataforma TINYINT(1) DEFAULT 1');
+                }
                 if (!eColNames.includes('api_token')) {
                     await pool.execute('ALTER TABLE escola_configs ADD COLUMN api_token VARCHAR(255) DEFAULT NULL');
                 }
@@ -105,6 +108,11 @@ async function ensureSchemaReady() {
 function buildDefaultCadastroLink(idAtendimento) {
     if (!idAtendimento && idAtendimento !== 0) return '';
     return `https://appdksoft.com.br/leads/?i=${encryptId_portal_aluno(idAtendimento)}`;
+}
+
+function buildDefaultPortalAlunoLink(idAtendimento) {
+    if (!idAtendimento && idAtendimento !== 0) return '';
+    return `https://dkportal.com.br/portal_aluno?i=${encryptId_portal_aluno(idAtendimento)}`;
 }
 
 function suggestFranchiseName(schools = [], fallbackName = '') {
@@ -239,6 +247,7 @@ async function getManagedSchools(idAtendimento, fallbackConfig = null, options =
             cnpj: row.cnpj || '',
             nome_fantasia: (row.nome_fantasia || '').toString().trim(),
             api_token: (row.api_token || '').toString().trim(),
+            portal_aluno_link: buildDefaultPortalAlunoLink(linkedId),
             cadastro_interessados_link: (row.cadastro_interessados_link || '').toString().trim() || defaultLink,
             atendimento_numero: (row.atendimento_numero || '').toString().trim()
         };
@@ -258,7 +267,7 @@ function getDemoSchoolConfig() {
         schools: [],
         api_token: env.demoApiToken,
         allowed_student_id: env.demoStudentId,
-        portal_aluno_link: '',
+        portal_aluno_link: buildDefaultPortalAlunoLink(0),
         cadastro_interessados_link: '',
         validador_certificado_link: DEFAULT_VALIDADOR_CERTIFICADO_LINK,
         theme: 'indigo',
@@ -300,7 +309,7 @@ async function getSchoolConfig(idOrHash) {
             nome_exibicao: 'DKSOFT TESTE',
             is_franchise: false,
             schools: [],
-            portal_aluno_link: 'https://suportedksoft.com.br/portal_aluno/index?i=' + encryptId_portal_aluno(0),
+            portal_aluno_link: buildDefaultPortalAlunoLink(0),
             cadastro_interessados_link: 'https://appdksoft.com.br/leads/?i=' + encryptId_portal_aluno(0),
             validador_certificado_link: DEFAULT_VALIDADOR_CERTIFICADO_LINK,
             theme: 'indigo',
@@ -370,7 +379,7 @@ async function getSchoolConfig(idOrHash) {
 
     if (config && config.id_atendimento) {
         const encId = encryptId_portal_aluno(config.id_atendimento);
-        config.portal_aluno_link = `https://suportedksoft.com.br/portal_aluno/index?i=${encId}`;
+        config.portal_aluno_link = buildDefaultPortalAlunoLink(config.id_atendimento);
 
         if (!config.cadastro_interessados_link || !config.cadastro_interessados_link.trim()) {
             config.cadastro_interessados_link = `https://appdksoft.com.br/leads/?i=${encId}`;
@@ -918,6 +927,7 @@ async function getFranchiseSchools(currentHash) {
         id_atendimento_vinculado: m.id_atendimento_vinculado || mainConfig.id_atendimento,
         nome_fantasia: m.nome_fantasia,
         api_token: m.api_token,
+        portal_aluno_link: m.portal_aluno_link || buildDefaultPortalAlunoLink(m.id_atendimento_vinculado || mainConfig.id_atendimento),
         cadastro_interessados_link: m.cadastro_interessados_link || mainConfig.cadastro_interessados_link,
         atendimento_numero: m.atendimento_numero || ''
     }));
@@ -949,6 +959,7 @@ async function getFranchiseSchools(currentHash) {
                 id_atendimento_vinculado: school.id_atendimento,
                 nome_fantasia: school.nome_fantasia,
                 api_token: sibToken,
+                portal_aluno_link: buildDefaultPortalAlunoLink(school.id_atendimento),
                 cadastro_interessados_link: (school.cadastro_interessados_link || '').toString().trim() || sibDefaultCrm,
                 atendimento_numero: (school.atendimento_numero || '').toString().trim()
             });
@@ -993,6 +1004,7 @@ module.exports = {
     decryptId_portal_aluno,
     ensureSchemaReady,
     buildDefaultCadastroLink,
+    buildDefaultPortalAlunoLink,
     suggestFranchiseName,
     getManagedSchools,
     addManagedSchool,

@@ -17,7 +17,8 @@ const NO_FOOTER_STEPS = [
     'AWAITING_UNIT_SELECTION',
     'ATENDENTE_SCHOOL_SELECTION',
     'CADASTRO_COURSE_SELECTION',
-    'CADASTRO_SCHOOL_SELECTION'
+    'CADASTRO_SCHOOL_SELECTION',
+    'PORTAL_SCHOOL_SELECTION'
 ];
 
 const EXIT_WORDS = ['sair', 'limpar', 'novo'];
@@ -103,6 +104,9 @@ async function getAvailableOptions(hash, studentId = null) {
     }
     if (config.show_validador !== false) {
         options.push({ id: 'validador', label: 'Validador de Certificado', url: null });
+    }
+    if (config.show_plataforma !== false) {
+        options.push({ id: 'portal_aluno', label: 'Portal do Aluno', url: null });
     }
     if (!studentId && config.show_interessados !== false) {
         options.push({ id: 'cadastro', label: 'Ainda não sou aluno', url: null });
@@ -742,6 +746,9 @@ async function handleWelcomeStep(session, cleanText) {
             if (opt.id === 'validador') {
                 return cleanText.includes('validador') || cleanText.includes('validação') || cleanText.includes('validacao') || cleanText.includes('certificado') || cleanText.includes('comprovação') || cleanText.includes('comprovacao');
             }
+            if (opt.id === 'portal_aluno') {
+                return cleanText.includes('portal') || cleanText.includes('plataforma') || cleanText.includes('aluno online') || cleanText.includes('dkescolar');
+            }
             if (opt.id === 'atendente') {
                 return cleanText.includes('atendente') || cleanText.includes('atendimento') || cleanText.includes('falar') || cleanText.includes('suporte') || cleanText.includes('secretaria') || cleanText.includes('secretária');
             }
@@ -803,6 +810,54 @@ async function handleWelcomeStep(session, cleanText) {
         const greeting = await getGreetingMessage(session.hash, session.student ? session.student.id : null, session.student ? session.student.nome : null);
         return {
             response: `Clique no link a seguir para validar seu certificado:\n[Validador de certificado](${link})`,
+            options: greeting.options,
+            isIdentified: !!session.student,
+            redirectUrl: null
+        };
+    }
+
+    if (selectedOption.id === 'portal_aluno') {
+        const config = (await schoolModel.getSchoolConfig(session.hash)) || {};
+        const greeting = await getGreetingMessage(session.hash, session.student ? session.student.id : null, session.student ? session.student.nome : null);
+        const schools = await schoolModel.getFranchiseSchools(session.hash);
+
+        if (session.targetSchool && (session.targetSchool.schoolKey || session.targetSchool.id_atendimento_vinculado)) {
+            const matchedUnit = schools.find(s =>
+                (session.targetSchool.schoolKey && s.schoolKey === session.targetSchool.schoolKey) ||
+                (session.targetSchool.id_atendimento_vinculado && s.id_atendimento_vinculado === session.targetSchool.id_atendimento_vinculado)
+            );
+            const unitLink = (matchedUnit && matchedUnit.portal_aluno_link) || (session.targetSchool.portal_aluno_link) || config.portal_aluno_link;
+            const unitName = (matchedUnit && matchedUnit.nome_fantasia) || session.targetSchool.nome_fantasia || config.nome_fantasia;
+            return {
+                response: `Clique no link a seguir para acessar o Portal do Aluno da unidade **${unitName}**:\n[Acessar Portal do Aluno](${formatUrl(unitLink)})`,
+                options: greeting.options,
+                isIdentified: !!session.student,
+                redirectUrl: null
+            };
+        }
+
+        if (schools && schools.length > 1) {
+            session.step = 'PORTAL_SCHOOL_SELECTION';
+            session.franchiseSchools = schools;
+            const schoolOptions = schools.map((s, idx) => ({
+                id: `portal_school_${idx + 1}`,
+                label: `${idx + 1}. ${s.nome_fantasia || `Unidade ${idx + 1}`}`,
+                url: null
+            }));
+            const promptText = `Por favor, selecione para qual unidade você deseja acessar o **Portal do Aluno**:\n\n` +
+                schools.map((s, idx) => `**${idx + 1}** - ${s.nome_fantasia}`).join('\n');
+            return {
+                response: promptText,
+                options: schoolOptions,
+                isIdentified: !!session.student,
+                redirectUrl: null
+            };
+        }
+
+        const singleSchool = schools && schools.length === 1 ? schools[0] : null;
+        const portalLink = (singleSchool && singleSchool.portal_aluno_link) || config.portal_aluno_link || '';
+        return {
+            response: `Clique no link a seguir para acessar o Portal do Aluno:\n[Acessar Portal do Aluno](${formatUrl(portalLink)})`,
             options: greeting.options,
             isIdentified: !!session.student,
             redirectUrl: null
@@ -1175,6 +1230,50 @@ async function processIncomingMessage(sessionId, message, hash, { isWhatsApp = f
                     response: responseText,
                     options: schoolOptions,
                     isIdentified: !!session.student
+                };
+            }
+        } else if (session.step === 'PORTAL_SCHOOL_SELECTION') {
+            const schools = session.franchiseSchools || [];
+            const indexSair = String(schools.length + 1);
+            const selectedSchool = findSelectedSchoolInList(schools, text, cleanText);
+
+            if (selectedSchool) {
+                session.step = 'WELCOME';
+                delete session.franchiseSchools;
+                delete session.availableOptions;
+
+                const greeting = await getGreetingMessage(session.hash, session.student ? session.student.id : null, session.student ? session.student.nome : null);
+                const portalLink = (selectedSchool && selectedSchool.portal_aluno_link) || schoolModel.buildDefaultPortalAlunoLink(selectedSchool.id_atendimento_vinculado);
+                const responseText = portalLink
+                    ? `Clique no link a seguir para acessar o Portal do Aluno da unidade **${selectedSchool.nome_fantasia}**:\n[Acessar Portal do Aluno](${formatUrl(portalLink)})`
+                    : 'Desculpe, o link do Portal do Aluno desta unidade não está configurado.';
+
+                payload = {
+                    response: responseText,
+                    options: greeting.options,
+                    isIdentified: !!session.student,
+                    redirectUrl: null
+                };
+            } else if (cleanText === indexSair || EXIT_WORDS.includes(cleanText)) {
+                payload = await buildGoodbyePayload(session);
+            } else {
+                let responseText = 'Opção inválida. Selecione para qual unidade você deseja acessar o **Portal do Aluno**:\n\n';
+                schools.forEach((s, idx) => {
+                    responseText += `**${idx + 1}** - ${s.nome_fantasia}\n`;
+                });
+                const schoolOptions = schools.map((s, idx) => ({
+                    id: `portal_school_${idx + 1}`,
+                    label: `${idx + 1}. ${s.nome_fantasia || `Unidade ${idx + 1}`}`,
+                    url: null
+                }));
+                schoolOptions.push({ id: 'sair', label: 'Sair', url: null });
+                responseText += `\n**${schools.length + 1}** - Sair`;
+
+                payload = {
+                    response: responseText,
+                    options: schoolOptions,
+                    isIdentified: !!session.student,
+                    redirectUrl: null
                 };
             }
         }
