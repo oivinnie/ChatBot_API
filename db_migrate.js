@@ -79,22 +79,6 @@ async function main() {
             console.log('Column franquia_id already exists.');
         }
         
-        if (!columnNames.includes('numero_lancamento')) {
-            console.log('Adding column numero_lancamento...');
-            await connection.execute('ALTER TABLE escola_configs ADD COLUMN numero_lancamento VARCHAR(8) DEFAULT NULL');
-            console.log('Column numero_lancamento added successfully.');
-        } else {
-            console.log('Column numero_lancamento already exists.');
-        }
-
-        if (!columnNames.includes('vencimento')) {
-            console.log('Adding column vencimento...');
-            await connection.execute('ALTER TABLE escola_configs ADD COLUMN vencimento DATE DEFAULT NULL');
-            console.log('Column vencimento added successfully.');
-        } else {
-            console.log('Column vencimento already exists.');
-        }
-
         if (!columnNames.includes('api_token')) {
             console.log('Adding column api_token...');
             await connection.execute('ALTER TABLE escola_configs ADD COLUMN api_token VARCHAR(255) DEFAULT NULL');
@@ -135,10 +119,10 @@ async function main() {
 
         console.log('Migrating existing escola_configs tokens to franquia_escolas...');
         const [existingConfigs] = await connection.execute(
-            'SELECT id_atendimento, franquia_id, cnpj, nome_fantasia, api_token, api_keys, cadastro_interessados_link, atendimento_numero FROM escola_configs'
+            'SELECT id_atendimento, franquia_id, cnpj, nome_fantasia, api_token, cadastro_interessados_link, atendimento_numero FROM escola_configs'
         );
         for (const cfg of existingConfigs) {
-            const token = (cfg.api_token || cfg.api_keys || '').toString().trim();
+            const token = (cfg.api_token || '').toString().trim();
             if (!token) continue;
             const defaultLink = `https://appdksoft.com.br/leads/?i=${encryptId_portal_aluno(cfg.id_atendimento)}`;
             const cadastroLink = (cfg.cadastro_interessados_link || '').toString().trim() || defaultLink;

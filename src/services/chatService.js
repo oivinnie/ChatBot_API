@@ -80,7 +80,7 @@ function normalizeCourseKey(name) {
 function resolveApiToken(school, fallbackConfig = null) {
     return (
         (school && school.api_token) ||
-        (fallbackConfig && (fallbackConfig.api_token || fallbackConfig.api_keys)) ||
+        (fallbackConfig && fallbackConfig.api_token) ||
         env.dksoftApiToken ||
         ''
     ).toString().trim();

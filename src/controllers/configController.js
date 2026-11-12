@@ -60,7 +60,7 @@ async function getConfig(req, res) {
                 nome_franquia: school.nome_franquia || '',
                 suggested_nome_franquia: school.suggested_nome_franquia || '',
                 schools: Array.isArray(school.schools) ? school.schools : [],
-                api_token: (school.api_token || school.api_keys || '').toString().trim(),
+                api_token: (school.api_token || '').toString().trim(),
                 portal_aluno_link: school.portal_aluno_link,
                 cadastro_interessados_link: school.cadastro_interessados_link,
                 validador_certificado_link: school.validador_certificado_link,
