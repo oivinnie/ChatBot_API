@@ -115,6 +115,13 @@ function buildDefaultPortalAlunoLink(idAtendimento) {
     return `https://dkportal.com.br/portal_aluno?i=${encryptId_portal_aluno(idAtendimento)}`;
 }
 
+function maskToken(token) {
+    const clean = (token || '').toString().trim();
+    if (!clean) return 'Não informado';
+    if (clean.length <= 8) return '••••' + clean.slice(-4);
+    return `${clean.slice(0, 4)}••••${clean.slice(-4)}`;
+}
+
 function suggestFranchiseName(schools = [], fallbackName = '') {
     let baseName = '';
     if (Array.isArray(schools) && schools.length > 0) {
@@ -127,7 +134,7 @@ function suggestFranchiseName(schools = [], fallbackName = '') {
         baseName = fallbackName.toString().trim();
     }
     if (!baseName) return '';
-    return baseName.split(/\s+/).slice(0, 2).join(' ');
+    return baseName.split(/\s+/).slice(0, 2).join(' ').slice(0, 20);
 }
 
 function invalidateCache(idOrHash) {
@@ -415,7 +422,7 @@ async function getSchoolConfig(idOrHash) {
     if (totalEffectiveSchools >= 2) {
         config.is_franchise = true;
         config.nome_franquia = (config.nome_franquia && config.nome_franquia.trim())
-            ? config.nome_franquia.trim()
+            ? config.nome_franquia.trim().slice(0, 20)
             : config.suggested_nome_franquia;
         config.nome_exibicao = config.nome_franquia || config.nome_fantasia;
     } else {
@@ -516,21 +523,22 @@ async function syncFranchiseRecord(mainConfig, managedSchools, explicitFranchise
     if (managedSchools.length >= 2) {
         const suggested = suggestFranchiseName(managedSchools, mainConfig.nome_fantasia);
         let desiredName = explicitFranchiseName !== undefined
-            ? (explicitFranchiseName || '').toString().trim()
+            ? (explicitFranchiseName || '').toString().trim().slice(0, 20)
             : '';
 
         if (franchiseId) {
             if (!desiredName) {
                 const [fRows] = await pool.execute('SELECT nome FROM franquias WHERE id = ?', [franchiseId]);
-                desiredName = (fRows[0] && fRows[0].nome && fRows[0].nome.trim()) ? fRows[0].nome.trim() : suggested;
+                desiredName = (fRows[0] && fRows[0].nome && fRows[0].nome.trim()) ? fRows[0].nome.trim().slice(0, 20) : suggested;
             }
-            await pool.execute('UPDATE franquias SET nome = ? WHERE id = ?', [desiredName || suggested, franchiseId]);
+            const finalName = (desiredName || suggested).slice(0, 20);
+            await pool.execute('UPDATE franquias SET nome = ? WHERE id = ?', [finalName, franchiseId]);
             await pool.execute(
                 'UPDATE franquia_escolas SET franquia_id = ? WHERE escola_principal_id = ? OR franquia_id = ?',
                 [franchiseId, principalId, franchiseId]
             );
         } else {
-            const finalName = desiredName || suggested;
+            const finalName = (desiredName || suggested).slice(0, 20);
             const [res] = await pool.execute(
                 'INSERT INTO franquias (nome, escola_principal_id) VALUES (?, ?)',
                 [finalName, principalId]
@@ -637,17 +645,85 @@ async function addManagedSchool(idOrHash, schoolData) {
         throw new Error('Token da API DKSOFT é obrigatório.');
     }
 
-    const [dupRows] = franqId
+    const incomingCode = schoolData.codigo_empresa ? parseInt(schoolData.codigo_empresa, 10) : (schoolData.id_atendimento_vinculado ? parseInt(schoolData.id_atendimento_vinculado, 10) : null);
+    const incomingCnpj = (schoolData.cnpj || '').toString().replace(/\D/g, '');
+
+    // Verifica se a escola ou o token já constam na lista de escolas gerenciadas
+    const existingSchools = await getManagedSchools(principalId, mainConfig);
+    let duplicateUnit = null;
+
+    for (const existing of existingSchools) {
+        const existingCode = existing.codigo_empresa ? parseInt(existing.codigo_empresa, 10) : (existing.id_atendimento_vinculado ? parseInt(existing.id_atendimento_vinculado, 10) : null);
+        const existingCnpj = (existing.cnpj || '').toString().replace(/\D/g, '');
+
+        const tokenMatch = existing.api_token && existing.api_token === cleanToken;
+        const codeMatch = Boolean(incomingCode && existingCode && incomingCode === existingCode);
+        const cnpjMatch = Boolean(incomingCnpj && existingCnpj && incomingCnpj === existingCnpj);
+
+        if (tokenMatch || codeMatch || cnpjMatch) {
+            duplicateUnit = existing;
+            break;
+        }
+    }
+
+    if (!duplicateUnit && mainConfig) {
+        const mainId = parseInt(mainConfig.id_atendimento, 10);
+        const mainCnpj = (mainConfig.cnpj || '').toString().replace(/\D/g, '');
+        const tokenMatch = mainConfig.api_token && mainConfig.api_token === cleanToken;
+        const codeMatch = Boolean(incomingCode && mainId && incomingCode === mainId);
+        const cnpjMatch = Boolean(incomingCnpj && mainCnpj && incomingCnpj === mainCnpj);
+
+        if (tokenMatch || codeMatch || cnpjMatch) {
+            duplicateUnit = mainConfig;
+        }
+    }
+
+    if (duplicateUnit) {
+        const schoolIdentifier = duplicateUnit.codigo_empresa || duplicateUnit.id_atendimento_vinculado || duplicateUnit.id_atendimento || incomingCode || duplicateUnit.nome_fantasia || '';
+        const maskedToken = maskToken(duplicateUnit.api_token || cleanToken);
+        throw new Error(`A escola ${schoolIdentifier} já foi adicionada com o token ${maskedToken}`);
+    }
+
+    // Checagem direta de segurança no banco franquia_escolas
+    const [dupSqlRows] = franqId
         ? await pool.execute(
-            'SELECT id FROM franquia_escolas WHERE ((franquia_id IS NOT NULL AND franquia_id = ?) OR escola_principal_id = ?) AND api_token = ?',
-            [franqId, principalId, cleanToken]
+            `SELECT id, codigo_empresa, id_atendimento_vinculado, cnpj, nome_fantasia, api_token
+             FROM franquia_escolas
+             WHERE ((franquia_id IS NOT NULL AND franquia_id = ?) OR escola_principal_id = ?)
+               AND (
+                   api_token = ?
+                   ${incomingCode ? 'OR codigo_empresa = ? OR id_atendimento_vinculado = ?' : ''}
+                   ${incomingCnpj ? 'OR REPLACE(REPLACE(REPLACE(REPLACE(cnpj, ".", ""), "/", ""), "-", ""), " ", "") = ?' : ''}
+               )
+             LIMIT 1`,
+            [
+                franqId, principalId, cleanToken,
+                ...(incomingCode ? [incomingCode, incomingCode] : []),
+                ...(incomingCnpj ? [incomingCnpj] : [])
+            ]
         )
         : await pool.execute(
-            'SELECT id FROM franquia_escolas WHERE escola_principal_id = ? AND api_token = ?',
-            [principalId, cleanToken]
+            `SELECT id, codigo_empresa, id_atendimento_vinculado, cnpj, nome_fantasia, api_token
+             FROM franquia_escolas
+             WHERE escola_principal_id = ?
+               AND (
+                   api_token = ?
+                   ${incomingCode ? 'OR codigo_empresa = ? OR id_atendimento_vinculado = ?' : ''}
+                   ${incomingCnpj ? 'OR REPLACE(REPLACE(REPLACE(REPLACE(cnpj, ".", ""), "/", ""), "-", ""), " ", "") = ?' : ''}
+               )
+             LIMIT 1`,
+            [
+                principalId, cleanToken,
+                ...(incomingCode ? [incomingCode, incomingCode] : []),
+                ...(incomingCnpj ? [incomingCnpj] : [])
+            ]
         );
-    if (dupRows.length > 0) {
-        throw new Error('Esta escola/token já foi adicionada à lista.');
+
+    if (dupSqlRows.length > 0) {
+        const dup = dupSqlRows[0];
+        const schoolIdentifier = dup.codigo_empresa || dup.id_atendimento_vinculado || incomingCode || dup.nome_fantasia || '';
+        const maskedToken = maskToken(dup.api_token || cleanToken);
+        throw new Error(`A escola ${schoolIdentifier} já foi adicionada com o token ${maskedToken}`);
     }
 
     const linkedId = schoolData.id_atendimento_vinculado ? parseInt(schoolData.id_atendimento_vinculado, 10) : null;
@@ -990,7 +1066,7 @@ async function findLocalSchoolByCnpj(cleanCnpj) {
 async function findCentralClientsById(idAtendimento) {
     const dkPool = getDksoftPool();
     const [rows] = await dkPool.execute(
-        'SELECT id_cliente, nome, cnpj FROM TCLIENTES WHERE id_cliente = ?',
+        'SELECT id_cliente, nome, cnpj, situacao, dkonline FROM TCLIENTES WHERE id_cliente = ?',
         [idAtendimento]
     );
     return rows;

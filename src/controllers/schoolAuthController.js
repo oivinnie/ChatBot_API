@@ -19,6 +19,17 @@ async function validateSchoolCentral(id_atendimento, docInput) {
         throw new Error('ID da escola não localizado.');
     }
 
+    const client = rows[0];
+    const situacao = (client.situacao || '').toString().trim().toUpperCase();
+    if (situacao !== 'A') {
+        throw new Error('Não foi possível entrar. Entre em contato com o suporte. (Código CB001)');
+    }
+
+    const dkonline = (client.dkonline || '').toString().trim().toUpperCase();
+    if (dkonline !== 'S') {
+        throw new Error('Não foi possível entrar. Entre em contato com o suporte. (Código CB002)');
+    }
+
     const matchedClient = cleanInputDoc
         ? rows.find(r => stripMask(r.cnpj) === cleanInputDoc)
         : null;
@@ -31,7 +42,9 @@ async function validateSchoolCentral(id_atendimento, docInput) {
         id_cliente: matchedClient.id_cliente,
         nome_fantasia: matchedClient.nome ? matchedClient.nome.toString().trim() : '',
         id_atendimento: matchedClient.id_cliente,
-        cnpj: matchedClient.cnpj ? matchedClient.cnpj.toString().trim() : cleanInputDoc
+        cnpj: matchedClient.cnpj ? matchedClient.cnpj.toString().trim() : cleanInputDoc,
+        situacao,
+        dkonline
     };
 }
 
@@ -48,33 +61,13 @@ async function validateSchool(req, res) {
     }
 
     try {
-        let schoolDetails = null;
+        const schoolDetails = await validateSchoolCentral(id_atendimento.trim(), cleanInputDoc);
+
         let existingConfig = null;
-
         try {
-            const existing = await schoolModel.getSchoolConfig(id_atendimento.trim());
-            if (existing) {
-                const cleanExistingDoc = stripMask(existing.cnpj);
-                if (cleanExistingDoc) {
-                    if (cleanInputDoc === cleanExistingDoc) {
-                        schoolDetails = {
-                            id_cliente: existing.id_atendimento,
-                            nome_fantasia: existing.nome_fantasia,
-                            id_atendimento: existing.id_atendimento,
-                            cnpj: existing.cnpj
-                        };
-                        existingConfig = existing;
-                    } else {
-                        return res.status(400).json({ error: 'CPF/CNPJ incorreto. Se tiver dúvidas, entre em contato com o suporte.' });
-                    }
-                }
-            }
+            existingConfig = await schoolModel.getSchoolConfig(id_atendimento.trim());
         } catch (localCheckErr) {
-            console.warn('[Validation] Erro na verificação local rápida:', localCheckErr.message);
-        }
-
-        if (!schoolDetails) {
-            schoolDetails = await validateSchoolCentral(id_atendimento.trim(), cleanInputDoc);
+            console.warn('[Validation] Erro ao buscar configuração local da escola:', localCheckErr.message);
         }
 
         const hash = (existingConfig && existingConfig.hash)
@@ -164,12 +157,20 @@ async function validateSchool(req, res) {
 
         const customMessages = [
             'ID da escola não localizado.',
-            'CPF/CNPJ incorreto. Preencha como está no menu "Configurações -> Dados da Empresa" do DKSoft. \n\nSe tiver dúvidas, entre em contato com o suporte.'
+            'CPF/CNPJ incorreto. Preencha como está no menu "Configurações -> Dados da Empresa" do DKSoft. \n\nSe tiver dúvidas, entre em contato com o suporte.',
+            'Não foi possível entrar. Entre em contato com o suporte. (Código CB001)',
+            'Não foi possível entrar. Entre em contato com o suporte. (Código CB002)'
         ];
-        const errorMsg = (err && err.message && customMessages.includes(err.message))
+        const isCustom = err && err.message && (
+            customMessages.includes(err.message) ||
+            err.message.includes('CB001') ||
+            err.message.includes('CB002') ||
+            err.message.includes('Acesso não permitido')
+        );
+        const errorMsg = isCustom
             ? err.message
             : 'Confira as informações preenchidas e tente novamente.';
-        return res.status(500).json({ error: errorMsg });
+        return res.status(400).json({ success: false, error: errorMsg });
     }
 }
 

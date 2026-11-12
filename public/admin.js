@@ -67,7 +67,6 @@ const schoolsFilterCount = document.getElementById('schoolsFilterCount');
 const schoolsListEl = document.getElementById('schoolsList');
 
 const botEmoji = document.getElementById('botEmoji');
-const portalAlunoLink = document.getElementById('portalAlunoLink');
 const themeSelect = document.getElementById('themeSelect');
 
 const showFinanceiro = document.getElementById('showFinanceiro');
@@ -119,7 +118,7 @@ function suggestTwoWords(schools) {
     if (!Array.isArray(schools) || schools.length === 0) return '';
     const first = schools.find(s => s && s.nome_fantasia && s.nome_fantasia.trim());
     if (!first) return '';
-    return first.nome_fantasia.trim().split(/\s+/).slice(0, 2).join(' ');
+    return first.nome_fantasia.trim().split(/\s+/).slice(0, 2).join(' ').slice(0, 20);
 }
 
 function maskToken(token) {
@@ -199,10 +198,6 @@ function disableConfigFields(disabled) {
     document.querySelectorAll('.school-cadastro-input, .school-whatsapp-input, .btn-remove-school, .btn-test-school-token').forEach(el => {
         el.disabled = disabled;
     });
-    if (portalAlunoLink) {
-        portalAlunoLink.readOnly = true;
-        portalAlunoLink.disabled = false;
-    }
 }
 
 // Função para formatar máscara de telefone
@@ -613,6 +608,19 @@ async function loadConfig() {
             window.location.href = '/404.html';
             return;
         }
+        if (response.status === 403) {
+            const errData = await response.json().catch(() => ({}));
+            localStorage.removeItem('school_hash');
+            showCustomModal({
+                title: 'Atenção',
+                message: errData.message || 'Não foi possível entrar. Entre em contato com o suporte.',
+                icon: '🔒',
+                onConfirm: () => {
+                    window.location.href = window.location.pathname;
+                }
+            });
+            return;
+        }
         if (!response.ok) {
             throw new Error(`Erro ao carregar configurações (${response.status})`);
         }
@@ -634,10 +642,6 @@ async function loadConfig() {
             suggested_nome_franquia: config.suggested_nome_franquia
         });
 
-        if (portalAlunoLink) {
-            portalAlunoLink.value = config.portal_aluno_link || '';
-            portalAlunoLink.readOnly = true;
-        }
         if (themeSelect) themeSelect.value = config.theme || 'indigo';
         if (botEmoji) botEmoji.value = config.emoji || '🤖';
         
@@ -732,6 +736,18 @@ async function handleAddSchool() {
     if (!tokenVal) {
         if (addSchoolError) {
             addSchoolError.textContent = 'Informe o Token da API DKSOFT para validar e adicionar a escola.';
+            addSchoolError.style.display = 'block';
+        }
+        return;
+    }
+
+    const existingTokenMatch = (schoolsData || []).find(s => s && s.api_token && s.api_token.trim() === tokenVal)
+        || (typeof currentConfig !== 'undefined' && currentConfig && currentConfig.api_token && currentConfig.api_token.trim() === tokenVal ? currentConfig : null);
+    if (existingTokenMatch) {
+        const sid = existingTokenMatch.codigo_empresa || existingTokenMatch.id_atendimento_vinculado || existingTokenMatch.id_atendimento || existingTokenMatch.nome_fantasia || '';
+        const masked = maskToken(existingTokenMatch.api_token);
+        if (addSchoolError) {
+            addSchoolError.textContent = `A escola ${sid} já foi adicionada com o token ${masked}`;
             addSchoolError.style.display = 'block';
         }
         return;
@@ -973,23 +989,30 @@ async function saveConfig() {
         return;
     }
 
-    if (schoolsData.length >= 2 && franchiseNameInput && !franchiseNameInput.value.trim()) {
-        showAlert('error', 'Preencha o Nome da Franquia para exibir no chatbot.');
-        franchiseNameInput.focus();
-        return;
+    if (schoolsData.length >= 2 && franchiseNameInput) {
+        const trimmedName = franchiseNameInput.value.trim();
+        if (!trimmedName) {
+            showAlert('error', 'Preencha o Nome da Franquia para exibir no chatbot.');
+            franchiseNameInput.focus();
+            return;
+        }
+        if (trimmedName.length > 20) {
+            showAlert('error', 'O Nome da Franquia deve ter no máximo 20 caracteres.');
+            franchiseNameInput.focus();
+            return;
+        }
     }
 
     setButtonsState(true, 'Salvando...');
 
     const configData = {
         hash: hash,
-        nome_franquia: schoolsData.length >= 2 && franchiseNameInput ? franchiseNameInput.value.trim() : '',
+        nome_franquia: schoolsData.length >= 2 && franchiseNameInput ? franchiseNameInput.value.trim().slice(0, 20) : '',
         schools: schoolsData.map(s => ({
             id: s.id,
             cadastro_interessados_link: (s.cadastro_interessados_link || '').trim(),
             atendimento_numero: (s.atendimento_numero || '').replace(/\D/g, '')
         })),
-        portal_aluno_link: portalAlunoLink ? portalAlunoLink.value : '',
         validador_certificado_link: 'https://suportedksoft.com.br/certificado/',
         theme: themeSelect ? themeSelect.value : 'indigo',
         emoji: botEmoji ? botEmoji.value : '🤖',

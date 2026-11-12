@@ -50,6 +50,35 @@ async function getConfig(req, res) {
             if (!school) {
                 return res.status(404).json({ error: 'SCHOOL_NOT_FOUND', message: 'Escola não encontrada.' });
             }
+
+            if (!school.is_demo && school.id_atendimento && String(school.id_atendimento) !== '0' && school.hash !== 'teste0') {
+                try {
+                    const clients = await schoolModel.findCentralClientsById(school.id_atendimento);
+                    if (clients && clients.length > 0) {
+                        const client = clients[0];
+                        const situacao = (client.situacao || '').toString().trim().toUpperCase();
+                        const dkonline = (client.dkonline || '').toString().trim().toUpperCase();
+
+                        if (situacao !== 'A') {
+                            return res.status(403).json({
+                                success: false,
+                                error: 'ACCESS_DENIED',
+                                message: 'Não foi possível entrar. Entre em contato com o suporte. (Código CB001)'
+                            });
+                        }
+
+                        if (dkonline !== 'S') {
+                            return res.status(403).json({
+                                success: false,
+                                error: 'ACCESS_DENIED',
+                                message: 'Não foi possível entrar. Entre em contato com o suporte. (Código CB002)'
+                            });
+                        }
+                    }
+                } catch (centralCheckErr) {
+                    console.warn('[Config] Erro ao validar situação/dkonline no banco central:', centralCheckErr.message);
+                }
+            }
             const sanitizedSchool = {
                 id_atendimento: school.id_atendimento,
                 hash: school.hash,
@@ -371,9 +400,13 @@ async function saveConfig(req, res) {
             configData.api_token = cleanBodyToken;
         }
 
+        const cleanNomeFranquia = (nome_franquia !== undefined && nome_franquia !== null)
+            ? String(nome_franquia).trim().slice(0, 20)
+            : undefined;
+
         await schoolModel.saveSchoolConfig(configData);
         await schoolModel.updateManagedSchoolsAndFranchise(hashParam, {
-            nome_franquia,
+            nome_franquia: cleanNomeFranquia,
             schools,
             sharedConfig: configData
         });
