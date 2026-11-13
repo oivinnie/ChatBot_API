@@ -785,7 +785,7 @@ async function handleWelcomeStep(session, cleanText) {
         }
         session.step = 'AWAITING_IDENTIFICATION';
         return {
-            response: 'Ótimo! Vou consultar seus boletos. Por favor digite o **CPF** ou o **E-mail** (do aluno ou responsável) para começar.',
+            response: 'Ótimo! Vou consultar seus boletos. Por favor digite o **CPF do aluno** ou o **E-mail** para começar.',
             options: [],
             isIdentified: false
         };
@@ -798,7 +798,7 @@ async function handleWelcomeStep(session, cleanText) {
         }
         session.step = 'AWAITING_IDENTIFICATION';
         return {
-            response: 'Ótimo! Vou consultar seu boletim. Para começar, por favor digite o **CPF** ou o **E-mail** (do aluno ou responsável).',
+            response: 'Ótimo! Vou consultar seu boletim. Para começar, por favor digite o **CPF do aluno** ou o **E-mail**.',
             options: [],
             isIdentified: false
         };
