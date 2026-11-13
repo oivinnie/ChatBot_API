@@ -8,9 +8,15 @@ const schoolModel = require('./schoolModel');
 const sessions = {};
 const globalOptionsCache = {}; // schoolHash -> { data: options, timestamp: number }
 const OPTIONS_CACHE_TTL = 10 * 60 * 1000; // 10 minutos
+const SESSION_TTL = 60 * 60 * 1000; // 1 hora de inatividade
+const CLEANUP_INTERVAL = 15 * 60 * 1000; // a cada 15 minutos
 
 function getSession(sessionId) {
-    return sessions[sessionId] || null;
+    const session = sessions[sessionId] || null;
+    if (session) {
+        session.lastActivity = Date.now();
+    }
+    return session;
 }
 
 function getOrCreateSession(sessionId, hash = null) {
@@ -20,14 +26,38 @@ function getOrCreateSession(sessionId, hash = null) {
             intent: null,
             students: [],
             student: null,
-            hash: hash || null
+            hash: hash || null,
+            lastActivity: Date.now()
         };
+    } else {
+        sessions[sessionId].lastActivity = Date.now();
     }
     return sessions[sessionId];
 }
 
 function deleteSession(sessionId) {
     delete sessions[sessionId];
+}
+
+function cleanExpiredSessions() {
+    const now = Date.now();
+    let expiredCount = 0;
+    for (const [id, session] of Object.entries(sessions)) {
+        const lastAct = session.lastActivity || 0;
+        if (!lastAct || (now - lastAct > SESSION_TTL)) {
+            delete sessions[id];
+            expiredCount++;
+        }
+    }
+    if (expiredCount > 0) {
+        console.log(`[SessionModel] Limpeza de memória: ${expiredCount} sessões inativas removidas. Restantes ativas: ${Object.keys(sessions).length}`);
+    }
+}
+
+// Inicia timer periódico desatrelado do loop de encerramento do processo
+const cleanupTimer = setInterval(cleanExpiredSessions, CLEANUP_INTERVAL);
+if (typeof cleanupTimer.unref === 'function') {
+    cleanupTimer.unref();
 }
 
 function resetTransientFlow(session) {
@@ -77,5 +107,7 @@ module.exports = {
     resetTransientFlow,
     getCachedOptions,
     setCachedOptions,
-    clearOptionsCache
+    clearOptionsCache,
+    cleanExpiredSessions,
+    SESSION_TTL
 };

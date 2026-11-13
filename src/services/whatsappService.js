@@ -45,12 +45,49 @@ function queueSendMessage(schoolHash, fn) {
     return next;
 }
 
+/**
+ * Simula comportamento humano de digitação e pausa (anti-banimento):
+ * 1. Envia status 'composing' (digitando...)
+ * 2. Aguarda um tempo proporcional ao tamanho do texto + variação randômica
+ * 3. Envia status 'paused' (parou de digitar)
+ * 4. Pequeno respiro antes de despachar o balão de mensagem
+ */
+async function simulateHumanTyping(sock, remoteJid, text) {
+    if (!sock || !remoteJid) return;
+    try {
+        if (typeof sock.sendPresenceUpdate === 'function') {
+            await sock.sendPresenceUpdate('composing', remoteJid).catch(() => {});
+        }
+
+        const textLen = (text && typeof text === 'string') ? text.length : 20;
+        // Tempo base entre 1.2s e 3.2s proporcional ao texto
+        const baseMs = Math.min(3200, Math.max(1200, Math.floor(textLen * 18)));
+        const jitter = Math.floor(Math.random() * 800); // 0 a 800ms
+        const typingDuration = baseMs + jitter;
+
+        await delay(typingDuration);
+
+        if (typeof sock.sendPresenceUpdate === 'function') {
+            await sock.sendPresenceUpdate('paused', remoteJid).catch(() => {});
+        }
+
+        // Pequena pausa natural após parar de digitar e antes de enviar
+        await delay(250 + Math.floor(Math.random() * 250));
+    } catch (err) {
+        // Falhas de presença (ex: oscilação temporária) não devem bloquear o envio
+    }
+}
+
 function scheduleAutoReconnect(schoolHash, delayMs = 5000) {
     if (reconnectTimers[schoolHash]) {
         clearTimeout(reconnectTimers[schoolHash]);
         reconnectTimers[schoolHash] = null;
     }
-    console.warn(`[WhatsApp - ${schoolHash}] Agendando reconexão automática em ${delayMs / 1000}s...`);
+    // Adiciona jitter aleatório (0 a 3000ms) para evitar picos simultâneos em massa
+    const jitter = Math.floor(Math.random() * 3000);
+    const effectiveDelay = delayMs + jitter;
+
+    console.warn(`[WhatsApp - ${schoolHash}] Agendando reconexão automática em ${(effectiveDelay / 1000).toFixed(1)}s...`);
     reconnectTimers[schoolHash] = setTimeout(async () => {
         reconnectTimers[schoolHash] = null;
         try {
@@ -63,7 +100,7 @@ function scheduleAutoReconnect(schoolHash, delayMs = 5000) {
             console.error(`[WhatsApp - ${schoolHash}] Falha na reconexão automática:`, reconErr.message);
             isInitializingWhatsApp[schoolHash] = false;
         }
-    }, delayMs);
+    }, effectiveDelay);
 }
 
 async function cleanSessionFolder(schoolHash) {
@@ -223,16 +260,24 @@ async function initWhatsApp(schoolHash, schoolConfig) {
 
                 const remoteJid = msg.key.remoteJid;
 
+                // Marca a mensagem recebida como visualizada antes de responder
+                try {
+                    if (typeof sock.readMessages === 'function' && msg.key) {
+                        await sock.readMessages([msg.key]).catch(() => {});
+                    }
+                } catch (readErr) {}
+
                 try {
                     const school = await schoolModel.getSchoolConfig(schoolHash);
                     const configured = await chatService.isChatbotConfigured(school);
                     if (!configured) {
                         if (!sessionModel.getSession(remoteJid)) {
-                            sessionModel.sessions[remoteJid] = { step: 'UNCONFIGURED_BLOCKED', blockedNotified: true };
+                            sessionModel.sessions[remoteJid] = { step: 'UNCONFIGURED_BLOCKED', blockedNotified: true, lastActivity: Date.now() };
                             const offlineMsg = chatService.getOfflineMessage((school && school.emoji) || '🤖');
                             sendingAutomatedFor.add(remoteJid);
                             try {
                                 await queueSendMessage(schoolHash, async () => {
+                                    await simulateHumanTyping(sock, remoteJid, offlineMsg);
                                     await sock.sendMessage(remoteJid, { text: offlineMsg });
                                 });
                             } finally {
@@ -262,11 +307,13 @@ async function initWhatsApp(schoolHash, schoolConfig) {
                     try {
                         await queueSendMessage(schoolHash, async () => {
                             const messagesToSend = Array.isArray(payload.response) ? payload.response : [payload.response];
-                            for (const textPart of messagesToSend) {
+                            for (let i = 0; i < messagesToSend.length; i++) {
+                                const textPart = messagesToSend[i];
                                 if (textPart && textPart.trim()) {
+                                    await simulateHumanTyping(sock, remoteJid, textPart.trim());
                                     await sock.sendMessage(remoteJid, { text: textPart.trim() });
-                                    if (messagesToSend.length > 1) {
-                                        await delay(400);
+                                    if (i < messagesToSend.length - 1) {
+                                        await delay(600 + Math.floor(Math.random() * 400));
                                     }
                                 }
                             }
@@ -293,17 +340,36 @@ async function initWhatsApp(schoolHash, schoolConfig) {
 async function startWhatsAppForActiveSchools() {
     try {
         const activeSchools = await schoolModel.getAllSchools();
-        activeSchools.forEach(school => {
+        const schoolsWithSession = [];
+
+        for (const school of activeSchools) {
             const sessionPath = path.join(env.ROOT_DIR, '.baileys_auth', `session_${school.hash}`);
             const oldSessionPath = path.join(env.ROOT_DIR, '.wwebjs_auth', `session-dk_chatbot_session_${school.hash}`);
             if (fs.existsSync(sessionPath) || fs.existsSync(oldSessionPath)) {
-                console.log(`[Startup] Sessão ativa encontrada para a escola [${school.nome_fantasia || school.hash}], iniciando WhatsApp (Baileys)...`);
-                initWhatsApp(school.hash, school);
+                schoolsWithSession.push(school);
             } else {
-                console.log(`[Startup] Nenhuma sessão ativa encontrada para a escola [${school.nome_fantasia || school.hash}], aguardando ativação manual.`);
                 whatsappStatuses[school.hash] = 'DISCONNECTED';
             }
-        });
+        }
+
+        console.log(`[Startup] ${schoolsWithSession.length} escola(s) com sessão ativa de ${activeSchools.length} cadastradas. Iniciando conexões escalonadas...`);
+
+        for (let i = 0; i < schoolsWithSession.length; i++) {
+            const school = schoolsWithSession[i];
+            console.log(`[Startup] (${i + 1}/${schoolsWithSession.length}) Conectando WhatsApp para [${school.nome_fantasia || school.hash}]...`);
+            try {
+                await initWhatsApp(school.hash, school);
+            } catch (err) {
+                console.error(`[Startup] Falha ao iniciar [${school.nome_fantasia || school.hash}]:`, err.message);
+            }
+
+            // Intervalo de 1.5s entre cada escola para evitar pico de CPU, I/O e flood no WhatsApp
+            if (i < schoolsWithSession.length - 1) {
+                await delay(1500);
+            }
+        }
+
+        console.log(`[Startup] Inicialização escalonada de WhatsApp finalizada.`);
     } catch (err) {
         console.error('Erro ao inicializar WhatsApp no startup:', err);
     }
