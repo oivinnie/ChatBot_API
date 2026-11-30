@@ -125,20 +125,20 @@
                 <img src="https://www.dksoft.com.br/images/logo.png" alt="DKSoft Logo" style="width: 155px; height: auto; object-fit: contain;">
             </div>
             <h2 style="font-size: 20px; font-weight: 700; color: var(--text-primary); margin: 0 0 6px 0;">Acesso ao ChatBot</h2>
-            <p style="font-size: 13px; color: var(--text-secondary); margin: 0 0 22px 0;">Preencha o ID e o CNPJ da escola para começar.</p>
+            <p style="font-size: 13px; color: var(--text-secondary); margin: 0 0 22px 0;">Preencha o CNPJ e o ID da escola para começar.</p>
             
             <form id="loginForm" onsubmit="event.preventDefault();" style="width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 16px;">
+			<div class="form-group" style="text-align: left;">
+				<label for="loginSchoolCnpj" style="font-size: 12px;">CNPJ</label>
+				<input type="text" id="loginSchoolCnpj" placeholder="Ex: 00.000.000/0000-00" maxlength="18" required style="width: 100%; box-sizing: border-box; padding: 12px 16px; font-size: 15px;">
+			</div>
+
 			<div class="form-group" style="text-align: left;">
 				<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: nowrap;">
 					<label for="loginSchoolId" style="font-size: 12px; white-space: nowrap;">ID da Escola</label>
 					<small style="cursor: pointer; color: #4f46e5; text-decoration: underline; font-weight: 500; white-space: nowrap;" onclick="showHowToFindModal()">Como Localizar?</small>
 				</div>
 				<input type="text" id="loginSchoolId" placeholder="Ex: 123" required maxlength="6" style="width: 100%; box-sizing: border-box; padding: 12px 16px; font-size: 15px;">
-			</div>
-
-			<div class="form-group" style="text-align: left;">
-				<label for="loginSchoolCnpj" style="font-size: 12px;">CNPJ</label>
-				<input type="text" id="loginSchoolCnpj" placeholder="Ex: 00.000.000/0000-00" maxlength="18" required style="width: 100%; box-sizing: border-box; padding: 12px 16px; font-size: 15px;">
 			</div>
 
 			<button type="button" id="loginValidateBtn" class="admin-btn btn-save" style="width: 100%; padding: 12px 16px; margin: 6px 0 0 0; font-size: 15px;">

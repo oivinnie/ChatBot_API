@@ -1466,6 +1466,10 @@ body.admin-panel-active {
 }
 
 /* Modo Demo (página principal): botão Painel Admin, widget flutuante e aviso ao recolher */
+.demo-stage {
+    display: contents;
+}
+
 .demo-admin-btn,
 .demo-collapsed-hint,
 .demo-widget-launcher,
@@ -1473,12 +1477,25 @@ body.admin-panel-active {
     display: none;
 }
 
-body.demo-mode:not(.iframe-mode) .container {
+body.demo-mode:not(.iframe-mode) .demo-stage {
+    position: relative;
+    width: 90%;
+    max-width: 500px;
+    height: 85vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+body.demo-mode:not(.iframe-mode) .demo-stage .container {
+    width: 100%;
+    max-width: 100%;
+    height: 100%;
     z-index: 10;
     transition: opacity 0.25s ease, transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), visibility 0.25s ease;
 }
 
-body.demo-mode.demo-chat-collapsed:not(.iframe-mode) .container {
+body.demo-mode.demo-chat-collapsed:not(.iframe-mode) .demo-stage .container {
     opacity: 0;
     transform: translateY(24px) scale(0.96);
     pointer-events: none;
@@ -1486,9 +1503,9 @@ body.demo-mode.demo-chat-collapsed:not(.iframe-mode) .container {
 }
 
 body.demo-mode:not(.iframe-mode) .demo-admin-btn {
-    position: fixed;
-    top: 20px;
-    right: 20px;
+    position: absolute;
+    top: 8px;
+    left: calc(100% + 16px);
     z-index: 950;
     display: inline-flex;
     align-items: center;
@@ -1504,6 +1521,7 @@ body.demo-mode:not(.iframe-mode) .demo-admin-btn {
     font-size: 14px;
     font-weight: 600;
     text-decoration: none;
+    white-space: nowrap;
     transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 
@@ -1514,7 +1532,7 @@ body.demo-mode:not(.iframe-mode) .demo-admin-btn:hover {
 }
 
 body.demo-mode:not(.iframe-mode) .demo-collapsed-hint {
-    position: fixed;
+    position: absolute;
     inset: 0;
     z-index: 5;
     display: flex;
@@ -1563,9 +1581,9 @@ body.demo-mode.demo-chat-collapsed:not(.iframe-mode) .demo-collapsed-hint {
 }
 
 body.demo-mode:not(.iframe-mode) .demo-widget-launcher {
-    position: fixed;
-    bottom: 20px;
-    right: 20px;
+    position: absolute;
+    bottom: 8px;
+    left: calc(100% + 16px);
     width: 60px;
     height: 60px;
     border-radius: 50%;
@@ -1594,9 +1612,9 @@ body.demo-mode:not(.iframe-mode) .demo-widget-launcher:active {
 }
 
 body.demo-mode:not(.iframe-mode) .demo-widget-bubble {
-    position: fixed;
-    bottom: 90px;
-    right: 25px;
+    position: absolute;
+    bottom: 78px;
+    left: calc(100% + 16px);
     background: #ffffff;
     color: #0f172a;
     padding: 10px 16px;
@@ -1619,7 +1637,7 @@ body.demo-mode:not(.iframe-mode) .demo-widget-bubble::after {
     content: '';
     position: absolute;
     bottom: -6px;
-    right: 20px;
+    left: 20px;
     width: 10px;
     height: 10px;
     background: #ffffff;
@@ -1633,26 +1651,34 @@ body.demo-mode.demo-chat-collapsed:not(.iframe-mode) .demo-widget-bubble {
     transform: translateY(0);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 860px) {
     body.demo-mode:not(.iframe-mode) {
-        padding: 68px 12px 92px 12px;
+        padding: 64px 12px 88px 12px;
     }
-    body.demo-mode:not(.iframe-mode) .container {
+    body.demo-mode:not(.iframe-mode) .demo-stage {
         width: 100%;
-        height: calc(100vh - 160px);
+        max-width: 500px;
+        height: calc(100vh - 152px);
     }
     body.demo-mode:not(.iframe-mode) .demo-admin-btn {
-        top: 12px;
-        right: 12px;
+        top: -50px;
+        right: 0;
+        left: auto;
         padding: 8px 14px;
         font-size: 13px;
     }
     body.demo-mode:not(.iframe-mode) .demo-widget-launcher {
-        bottom: 15px;
-        right: 15px;
+        bottom: -74px;
+        right: 0;
+        left: auto;
     }
     body.demo-mode:not(.iframe-mode) .demo-widget-bubble {
-        bottom: 85px;
+        bottom: -4px;
+        right: 0;
+        left: auto;
+    }
+    body.demo-mode:not(.iframe-mode) .demo-widget-bubble::after {
+        left: auto;
         right: 20px;
     }
 }

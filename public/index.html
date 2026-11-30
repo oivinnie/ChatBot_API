@@ -6,53 +6,55 @@
     <meta name="darkreader-lock">
     <meta name="color-scheme" content="light only">
     <title>Assistente Virtual - DKSOFT</title>
-    <link rel="stylesheet" href="style.css?v=2">
+    <link rel="stylesheet" href="style.css?v=3">
 	<link rel="icon" href="/favicon.ico?v=2" type="image/x-icon">
 </head>
 <body>
-    <a href="/admin" id="demoAdminBtn" class="demo-admin-btn" title="Ir para o Painel Administrativo">
-        <span>⚙️</span>
-        <span>Painel Admin</span>
-    </a>
+    <div class="demo-stage">
+        <a href="/admin" id="demoAdminBtn" class="demo-admin-btn" title="Ir para o Painel Administrativo">
+            <span>⚙️</span>
+            <span>Painel Admin</span>
+        </a>
 
-    <div id="demoCollapsedHint" class="demo-collapsed-hint" aria-live="polite">
-        <div class="demo-collapsed-card">
-            <div class="demo-collapsed-icon">💬</div>
-            <p class="demo-collapsed-title">Chat recolhido</p>
-            <p class="demo-collapsed-subtitle">Clique no widget para reabrir</p>
-        </div>
-    </div>
-
-    <div class="container">
-        <!-- Header -->
-        <header class="header">
-            <div class="header-info">
-                <div class="header-logo">🤖</div>
-                <div class="header-title">
-                    <h1>Assistente da escola</h1>
-                    <p>Online</p>
-                </div>
+        <div id="demoCollapsedHint" class="demo-collapsed-hint" aria-live="polite">
+            <div class="demo-collapsed-card">
+                <div class="demo-collapsed-icon">💬</div>
+                <p class="demo-collapsed-title">Chat recolhido</p>
+                <p class="demo-collapsed-subtitle">Clique no widget para reabrir</p>
             </div>
-        </header>
+        </div>
 
-        <!-- Corpo do Chat -->
-        <main class="chat-log" id="chatLog">
-            <!-- As mensagens serão inseridas dinamicamente aqui -->
-        </main>
+        <div class="container">
+            <!-- Header -->
+            <header class="header">
+                <div class="header-info">
+                    <div class="header-logo">🤖</div>
+                    <div class="header-title">
+                        <h1>Assistente da escola</h1>
+                        <p>Online</p>
+                    </div>
+                </div>
+            </header>
 
-        <!-- Barra de Digitação -->
-        <footer class="input-area">
-            <input type="text" id="userInput" class="input-field" placeholder="Digite sua mensagem aqui..." autocomplete="off">
-            <button id="sendBtn" class="send-btn" title="Enviar Mensagem">
-                <svg viewBox="0 0 24 24">
-                    <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"></path>
-                </svg>
-            </button>
-        </footer>
+            <!-- Corpo do Chat -->
+            <main class="chat-log" id="chatLog">
+                <!-- As mensagens serão inseridas dinamicamente aqui -->
+            </main>
+
+            <!-- Barra de Digitação -->
+            <footer class="input-area">
+                <input type="text" id="userInput" class="input-field" placeholder="Digite sua mensagem aqui..." autocomplete="off">
+                <button id="sendBtn" class="send-btn" title="Enviar Mensagem">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"></path>
+                    </svg>
+                </button>
+            </footer>
+        </div>
+
+        <div id="demoWidgetBubble" class="demo-widget-bubble">Posso ajudar?</div>
+        <button type="button" id="demoWidgetLauncher" class="demo-widget-launcher" title="Recolher chat" aria-label="Recolher chat">✕</button>
     </div>
-
-    <div id="demoWidgetBubble" class="demo-widget-bubble">Posso ajudar?</div>
-    <button type="button" id="demoWidgetLauncher" class="demo-widget-launcher" title="Recolher chat" aria-label="Recolher chat">✕</button>
 
     <script src="app.js?v=3"></script>
 </body>
