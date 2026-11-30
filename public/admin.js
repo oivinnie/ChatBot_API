@@ -46,7 +46,7 @@ function applyTheme(themeName) {
 
 // Obtém o parâmetro i (ou hash) da URL query parameter
 const urlParams = new URLSearchParams(window.location.search);
-const hash = urlParams.get('i') || urlParams.get('hash') || '';
+let hash = urlParams.get('i') || urlParams.get('hash') || '';
 
 // DOM Elements - Login Section
 const loginSection = document.getElementById('loginSection');
@@ -96,10 +96,16 @@ const addSchoolError = document.getElementById('addSchoolError');
 const cancelAddSchoolBtn = document.getElementById('cancelAddSchoolBtn');
 const closeAddSchoolModalX = document.getElementById('closeAddSchoolModalX');
 const confirmAddSchoolBtn = document.getElementById('confirmAddSchoolBtn');
+const selectPrincipalModal = document.getElementById('selectPrincipalModal');
+const selectPrincipalDescription = document.getElementById('selectPrincipalDescription');
+const newPrincipalSelect = document.getElementById('newPrincipalSelect');
+const cancelSelectPrincipalBtn = document.getElementById('cancelSelectPrincipalBtn');
+const closeSelectPrincipalModalX = document.getElementById('closeSelectPrincipalModalX');
+const confirmSelectPrincipalBtn = document.getElementById('confirmSelectPrincipalBtn');
 
 // Estado em memória das escolas gerenciadas
 let schoolsData = [];
-let primarySchoolInfo = { id_atendimento: '', nome_fantasia: '' };
+let primarySchoolInfo = { id_atendimento: '', nome_fantasia: '', cnpj: '' };
 const expandedLinkIds = new Set();
 const schoolHealthState = new Map();
 let schoolFilterQuery = '';
@@ -628,7 +634,8 @@ async function loadConfig() {
 
         primarySchoolInfo = {
             id_atendimento: config.id_atendimento || '',
-            nome_fantasia: config.nome_fantasia || ''
+            nome_fantasia: config.nome_fantasia || '',
+            cnpj: config.cnpj || ''
         };
 
         schoolsData = Array.isArray(config.schools) ? config.schools.map(s => ({ ...s })) : [];
@@ -812,7 +819,110 @@ async function handleAddSchool() {
     }
 }
 
+function isPrincipalSchoolItem(school) {
+    if (!school || !primarySchoolInfo) return false;
+    const principalId = String(primarySchoolInfo.id_atendimento || '').trim();
+    const linkedId = String(school.id_atendimento_vinculado || '').trim();
+    const codeId = String(school.codigo_empresa || '').trim();
+    if (principalId && (linkedId === principalId || codeId === principalId)) {
+        return true;
+    }
+    const principalCnpj = String(primarySchoolInfo.cnpj || '').replace(/\D/g, '');
+    const schoolCnpj = String(school.cnpj || '').replace(/\D/g, '');
+    return Boolean(principalCnpj && schoolCnpj && principalCnpj === schoolCnpj);
+}
+
+function closeSelectPrincipalModal() {
+    if (!selectPrincipalModal) return;
+    selectPrincipalModal.style.opacity = '0';
+    selectPrincipalModal.querySelector('.modal-content').style.transform = 'scale(0.9)';
+    setTimeout(() => {
+        selectPrincipalModal.style.display = 'none';
+    }, 200);
+}
+
+async function executeRemoveSchool(schoolId, newPrincipalRowId = null) {
+    try {
+        let url = `/api/config/escolas/${encodeURIComponent(schoolId)}?i=${encodeURIComponent(hash)}`;
+        if (newPrincipalRowId) {
+            url += `&newPrincipalRowId=${encodeURIComponent(newPrincipalRowId)}`;
+        }
+        const response = await fetch(url, { method: 'DELETE' });
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+            showAlert('error', data.error || 'Falha ao excluir a escola.');
+            return;
+        }
+
+        if (data.principalChanged && data.newPrincipalHash) {
+            hash = data.newPrincipalHash;
+            localStorage.setItem('school_hash', hash);
+            window.history.replaceState(null, '', `?i=${encodeURIComponent(hash)}`);
+            expandedLinkIds.clear();
+            schoolHealthState.clear();
+            await loadConfig();
+            if (typeof checkWhatsAppStatus === 'function') {
+                checkWhatsAppStatus();
+            }
+            showAlert('success', data.message || 'Escola removida e nova escola principal definida.');
+            return;
+        }
+
+        expandedLinkIds.delete(String(schoolId));
+        schoolHealthState.delete(String(schoolId));
+        mergeServerSchoolsPreservingEdits(data.schools);
+        renderSchoolsSection({
+            nome_franquia: data.nome_franquia,
+            suggested_nome_franquia: data.suggested_nome_franquia
+        });
+        showAlert('success', data.message || 'Escola removida da lista.');
+    } catch (err) {
+        console.error('Erro ao excluir escola:', err);
+        showAlert('error', 'Erro de comunicação ao excluir a escola.');
+    }
+}
+
+let pendingPrincipalRemovalSchoolId = null;
+
+function openSelectPrincipalModal(schoolId, schoolName, otherSchools) {
+    if (!selectPrincipalModal || !newPrincipalSelect || !confirmSelectPrincipalBtn) {
+        return;
+    }
+
+    pendingPrincipalRemovalSchoolId = schoolId;
+
+    if (selectPrincipalDescription) {
+        selectPrincipalDescription.innerHTML = `Você está excluindo o token da escola principal atual (<strong>${escapeHtml(schoolName || 'Principal')}</strong>). Escolha outra escola da lista para se tornar a nova escola principal:`;
+    }
+
+    newPrincipalSelect.innerHTML = '';
+    otherSchools.forEach(s => {
+        const opt = document.createElement('option');
+        opt.value = String(s.id);
+        const uid = String(s.id_atendimento_vinculado || s.codigo_empresa || '').trim();
+        const sName = s.nome_fantasia || 'Escola';
+        opt.textContent = uid ? `${uid} - ${sName}` : sName;
+        newPrincipalSelect.appendChild(opt);
+    });
+
+    confirmSelectPrincipalBtn.disabled = false;
+    confirmSelectPrincipalBtn.querySelector('span').textContent = 'Excluir e Transferir';
+
+    selectPrincipalModal.style.display = 'flex';
+    selectPrincipalModal.offsetHeight;
+    selectPrincipalModal.style.opacity = '1';
+    selectPrincipalModal.querySelector('.modal-content').style.transform = 'scale(1)';
+}
+
 function confirmRemoveSchool(schoolId, schoolName) {
+    const targetSchool = (schoolsData || []).find(s => String(s.id) === String(schoolId));
+    const otherSchools = (schoolsData || []).filter(s => String(s.id) !== String(schoolId));
+
+    if (isPrincipalSchoolItem(targetSchool) && otherSchools.length > 0) {
+        openSelectPrincipalModal(schoolId, schoolName, otherSchools);
+        return;
+    }
+
     showCustomModal({
         title: 'Excluir Escola',
         message: `Deseja realmente excluir <strong>${escapeHtml(schoolName || 'esta escola')}</strong> da lista?`,
@@ -820,29 +930,7 @@ function confirmRemoveSchool(schoolId, schoolName) {
         isConfirm: true,
         confirmText: 'Sim, Excluir',
         cancelText: 'Cancelar',
-        onConfirm: async () => {
-            try {
-                const response = await fetch(`/api/config/escolas/${encodeURIComponent(schoolId)}?i=${encodeURIComponent(hash)}`, {
-                    method: 'DELETE'
-                });
-                const data = await response.json();
-                if (!response.ok || !data.success) {
-                    showAlert('error', data.error || 'Falha ao excluir a escola.');
-                    return;
-                }
-                expandedLinkIds.delete(String(schoolId));
-                schoolHealthState.delete(String(schoolId));
-                mergeServerSchoolsPreservingEdits(data.schools);
-                renderSchoolsSection({
-                    nome_franquia: data.nome_franquia,
-                    suggested_nome_franquia: data.suggested_nome_franquia
-                });
-                showAlert('success', data.message || 'Escola removida da lista.');
-            } catch (err) {
-                console.error('Erro ao excluir escola:', err);
-                showAlert('error', 'Erro de comunicação ao excluir a escola.');
-            }
-        }
+        onConfirm: () => executeRemoveSchool(schoolId)
     });
 }
 
@@ -1116,6 +1204,44 @@ if (addSchoolModal) {
     addSchoolModal.addEventListener('click', (e) => {
         if (e.target === e.currentTarget) {
             closeAddSchoolModal();
+        }
+    });
+}
+if (cancelSelectPrincipalBtn) {
+    cancelSelectPrincipalBtn.addEventListener('click', () => {
+        pendingPrincipalRemovalSchoolId = null;
+        closeSelectPrincipalModal();
+    });
+}
+if (closeSelectPrincipalModalX) {
+    closeSelectPrincipalModalX.addEventListener('click', () => {
+        pendingPrincipalRemovalSchoolId = null;
+        closeSelectPrincipalModal();
+    });
+}
+if (confirmSelectPrincipalBtn) {
+    confirmSelectPrincipalBtn.addEventListener('click', async () => {
+        if (!pendingPrincipalRemovalSchoolId || !newPrincipalSelect) return;
+        const chosenRowId = newPrincipalSelect.value;
+        if (!chosenRowId) {
+            showAlert('error', 'Selecione outra escola para se tornar a principal.');
+            return;
+        }
+        const targetSchoolId = pendingPrincipalRemovalSchoolId;
+        confirmSelectPrincipalBtn.disabled = true;
+        confirmSelectPrincipalBtn.querySelector('span').textContent = 'Transferindo...';
+        await executeRemoveSchool(targetSchoolId, chosenRowId);
+        pendingPrincipalRemovalSchoolId = null;
+        confirmSelectPrincipalBtn.disabled = false;
+        confirmSelectPrincipalBtn.querySelector('span').textContent = 'Excluir e Transferir';
+        closeSelectPrincipalModal();
+    });
+}
+if (selectPrincipalModal) {
+    selectPrincipalModal.addEventListener('click', (e) => {
+        if (e.target === e.currentTarget) {
+            pendingPrincipalRemovalSchoolId = null;
+            closeSelectPrincipalModal();
         }
     });
 }

@@ -30,6 +30,11 @@ async function validateSchoolCentral(id_atendimento, docInput) {
         throw new Error('Não foi possível entrar. Entre em contato com o suporte. (Código CB002)');
     }
 
+    const dkapp = (client.dkapp || '').toString().trim().toUpperCase();
+    if (dkapp !== 'S') {
+        throw new Error('Não foi possível entrar. Entre em contato com o suporte. (Código CB003)');
+    }
+
     const matchedClient = cleanInputDoc
         ? rows.find(r => stripMask(r.cnpj) === cleanInputDoc)
         : null;
@@ -44,7 +49,8 @@ async function validateSchoolCentral(id_atendimento, docInput) {
         id_atendimento: matchedClient.id_cliente,
         cnpj: matchedClient.cnpj ? matchedClient.cnpj.toString().trim() : cleanInputDoc,
         situacao,
-        dkonline
+        dkonline,
+        dkapp
     };
 }
 
@@ -159,12 +165,14 @@ async function validateSchool(req, res) {
             'ID da escola não localizado.',
             'CPF/CNPJ incorreto. Preencha como está no menu "Configurações -> Dados da Empresa" do DKSoft. \n\nSe tiver dúvidas, entre em contato com o suporte.',
             'Não foi possível entrar. Entre em contato com o suporte. (Código CB001)',
-            'Não foi possível entrar. Entre em contato com o suporte. (Código CB002)'
+            'Não foi possível entrar. Entre em contato com o suporte. (Código CB002)',
+            'Não foi possível entrar. Entre em contato com o suporte. (Código CB003)'
         ];
         const isCustom = err && err.message && (
             customMessages.includes(err.message) ||
             err.message.includes('CB001') ||
             err.message.includes('CB002') ||
+            err.message.includes('CB003') ||
             err.message.includes('Acesso não permitido')
         );
         const errorMsg = isCustom

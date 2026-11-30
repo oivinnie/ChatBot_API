@@ -3,6 +3,7 @@
  * Acesso a dados, cache e regras de persistência de escolas e unidades no banco central
  */
 
+const crypto = require('crypto');
 const { getCentralPool, getDksoftPool } = require('../config/database');
 const env = require('../config/env');
 const {
@@ -770,7 +771,80 @@ async function addManagedSchool(idOrHash, schoolData) {
     return await getSchoolConfig(principalId);
 }
 
-async function removeManagedSchool(idOrHash, schoolRowId) {
+async function ensurePrincipalConfigRow(unitRow, newPrincipalId, templateConfig) {
+    const pool = getCentralPool();
+    const [existingRows] = await pool.execute(
+        'SELECT * FROM escola_configs WHERE id_atendimento = ? LIMIT 1',
+        [newPrincipalId]
+    );
+
+    const nomeFantasia = (unitRow.nome_fantasia || (existingRows[0] && existingRows[0].nome_fantasia) || `Escola ${newPrincipalId}`).toString().trim();
+    const cadastroLink = (unitRow.cadastro_interessados_link || '').toString().trim() || buildDefaultCadastroLink(newPrincipalId);
+    const atendNum = (unitRow.atendimento_numero || '').toString().trim();
+    const unitToken = (unitRow.api_token || '').toString().trim();
+
+    if (existingRows.length > 0) {
+        const existing = existingRows[0];
+        await pool.execute(
+            `UPDATE escola_configs SET
+                api_token = ?,
+                cadastro_interessados_link = ?,
+                atendimento_numero = ?
+             WHERE id_atendimento = ?`,
+            [
+                unitToken || existing.api_token || null,
+                cadastroLink || existing.cadastro_interessados_link || '',
+                atendNum || existing.atendimento_numero || '',
+                newPrincipalId
+            ]
+        );
+        return existing.hash;
+    }
+
+    let cnpjValue = (unitRow.cnpj || '').toString().trim();
+    if (!cnpjValue) {
+        try {
+            const centralRows = await findCentralClientsById(newPrincipalId);
+            if (centralRows && centralRows[0] && centralRows[0].cnpj) {
+                cnpjValue = centralRows[0].cnpj.toString().trim();
+            }
+        } catch (err) {}
+    }
+
+    const cleanDoc = cnpjValue.replace(/\D/g, '');
+    const newHash = crypto
+        .createHash('sha256')
+        .update(`${newPrincipalId}_${nomeFantasia}_${cleanDoc}`)
+        .digest('hex');
+
+    await saveSchoolConfig({
+        id_atendimento: newPrincipalId,
+        hash: newHash,
+        cnpj: cnpjValue || cleanDoc || '',
+        nome_fantasia: nomeFantasia,
+        api_token: unitToken,
+        portal_aluno_link: buildDefaultPortalAlunoLink(newPrincipalId),
+        cadastro_interessados_link: cadastroLink,
+        validador_certificado_link: (templateConfig && templateConfig.validador_certificado_link) || DEFAULT_VALIDADOR_CERTIFICADO_LINK,
+        theme: (templateConfig && templateConfig.theme) || 'indigo',
+        emoji: (templateConfig && templateConfig.emoji) || '🤖',
+        show_financeiro: templateConfig ? templateConfig.show_financeiro !== false : true,
+        show_horarios: templateConfig ? templateConfig.show_horarios !== false : true,
+        show_boletim: templateConfig ? templateConfig.show_boletim !== false : true,
+        show_plataforma: templateConfig ? templateConfig.show_plataforma !== false : true,
+        show_conteudo: templateConfig ? templateConfig.show_conteudo !== false : true,
+        show_validador: templateConfig ? templateConfig.show_validador !== false : true,
+        show_interessados: templateConfig ? templateConfig.show_interessados !== false : true,
+        show_todas_parcelas: templateConfig ? templateConfig.show_todas_parcelas !== false : true,
+        atendimento_numero: atendNum,
+        widget_position: (templateConfig && templateConfig.widget_position) || 'right',
+        widget_text: (templateConfig && templateConfig.widget_text) || 'Posso ajudar?'
+    });
+
+    return newHash;
+}
+
+async function removeManagedSchool(idOrHash, schoolRowId, options = {}) {
     await ensureSchemaReady();
     const mainConfig = await getSchoolConfig(idOrHash);
     if (!mainConfig) {
@@ -785,22 +859,81 @@ async function removeManagedSchool(idOrHash, schoolRowId) {
         throw new Error('Identificador de escola inválido.');
     }
 
-    const [targetRows] = franqId
+    const [allScopeRows] = franqId
         ? await pool.execute(
-            'SELECT * FROM franquia_escolas WHERE id = ? AND ((franquia_id IS NOT NULL AND franquia_id = ?) OR escola_principal_id = ?)',
-            [rowId, franqId, principalId]
+            'SELECT * FROM franquia_escolas WHERE ((franquia_id IS NOT NULL AND franquia_id = ?) OR escola_principal_id = ?) ORDER BY id ASC',
+            [franqId, principalId]
         )
         : await pool.execute(
-            'SELECT * FROM franquia_escolas WHERE id = ? AND escola_principal_id = ?',
-            [rowId, principalId]
+            'SELECT * FROM franquia_escolas WHERE escola_principal_id = ? ORDER BY id ASC',
+            [principalId]
         );
 
-    if (targetRows.length === 0) {
+    const deletedRow = allScopeRows.find(r => r.id === rowId);
+    if (!deletedRow) {
         throw new Error('Escola não encontrada na lista.');
     }
 
-    const deletedRow = targetRows[0];
+    const otherRows = allScopeRows.filter(r => r.id !== rowId);
     const deletedLinkedId = deletedRow.id_atendimento_vinculado || deletedRow.codigo_empresa || null;
+    const isDeletingPrincipal = isUnitForPrincipal(deletedRow, mainConfig);
+
+    if (isDeletingPrincipal && otherRows.length > 0) {
+        const newPrincipalRowId = options.newPrincipalRowId ? parseInt(options.newPrincipalRowId, 10) : NaN;
+        if (isNaN(newPrincipalRowId)) {
+            throw new Error('Escolha outra escola da lista para se tornar a principal antes de excluir a escola principal.');
+        }
+
+        const newPrincipalRow = otherRows.find(r => r.id === newPrincipalRowId);
+        if (!newPrincipalRow) {
+            throw new Error('A escola selecionada para ser a nova principal não foi encontrada na lista.');
+        }
+
+        let newPrincipalId = newPrincipalRow.id_atendimento_vinculado || newPrincipalRow.codigo_empresa || null;
+        if (!newPrincipalId && newPrincipalRow.cnpj) {
+            const localByCnpj = await findLocalSchoolByCnpj(String(newPrincipalRow.cnpj).replace(/\D/g, ''));
+            if (localByCnpj) newPrincipalId = localByCnpj.id_atendimento;
+        }
+        if (!newPrincipalId) {
+            throw new Error('Não foi possível identificar o ID da escola selecionada para se tornar a principal.');
+        }
+
+        const newPrincipalHash = await ensurePrincipalConfigRow(newPrincipalRow, newPrincipalId, mainConfig);
+
+        await pool.execute('DELETE FROM franquia_escolas WHERE id = ?', [rowId]);
+
+        await pool.execute(
+            'UPDATE escola_configs SET franquia_id = NULL, api_token = NULL, atendimento_numero = "", cadastro_interessados_link = "" WHERE id_atendimento = ?',
+            [principalId]
+        );
+
+        const remainingIds = otherRows.map(r => r.id);
+        const placeholders = remainingIds.map(() => '?').join(', ');
+        await pool.execute(
+            `UPDATE franquia_escolas SET escola_principal_id = ? WHERE id IN (${placeholders})`,
+            [newPrincipalId, ...remainingIds]
+        );
+
+        if (franqId) {
+            await pool.execute('UPDATE franquias SET escola_principal_id = ? WHERE id = ?', [newPrincipalId, franqId]);
+            await pool.execute('UPDATE escola_configs SET franquia_id = ? WHERE id_atendimento = ?', [franqId, newPrincipalId]);
+        }
+
+        await invalidateFranchiseCaches(franqId, [principalId, mainConfig.hash, newPrincipalId, newPrincipalHash]);
+
+        const nextMainConfig = await getSchoolConfig(newPrincipalId);
+        const remainingForNew = await getManagedSchools(newPrincipalId, nextMainConfig, { skipLegacyMigration: true });
+        const nextFranchiseId = await syncFranchiseRecord(nextMainConfig, remainingForNew);
+
+        await invalidateFranchiseCaches(nextFranchiseId || franqId, [principalId, mainConfig.hash, newPrincipalId, newPrincipalHash]);
+
+        return {
+            config: await getSchoolConfig(newPrincipalId),
+            principalChanged: true,
+            newPrincipalId,
+            newPrincipalHash
+        };
+    }
 
     await pool.execute('DELETE FROM franquia_escolas WHERE id = ?', [rowId]);
 
@@ -815,7 +948,7 @@ async function removeManagedSchool(idOrHash, schoolRowId) {
         );
     }
 
-    if (isUnitForPrincipal(deletedRow, mainConfig)) {
+    if (isDeletingPrincipal) {
         mainConfig.api_token = '';
         await pool.execute(
             'UPDATE escola_configs SET api_token = NULL, atendimento_numero = "", cadastro_interessados_link = "" WHERE id_atendimento = ?',
@@ -852,7 +985,12 @@ async function removeManagedSchool(idOrHash, schoolRowId) {
     await syncFranchiseRecord(mainConfig, remaining);
     await invalidateFranchiseCaches(franqId, [principalId, mainConfig.hash, deletedLinkedId]);
 
-    return await getSchoolConfig(principalId);
+    return {
+        config: await getSchoolConfig(principalId),
+        principalChanged: false,
+        newPrincipalId: null,
+        newPrincipalHash: null
+    };
 }
 
 async function updateManagedSchoolsAndFranchise(idOrHash, { nome_franquia, schools, sharedConfig = null }) {
@@ -1079,7 +1217,7 @@ async function findLocalSchoolByCnpj(cleanCnpj) {
 async function findCentralClientsById(idAtendimento) {
     const dkPool = getDksoftPool();
     const [rows] = await dkPool.execute(
-        'SELECT id_cliente, nome, cnpj, situacao, dkonline FROM TCLIENTES WHERE id_cliente = ?',
+        'SELECT id_cliente, nome, cnpj, situacao, dkonline, dkapp FROM TCLIENTES WHERE id_cliente = ?',
         [idAtendimento]
     );
     return rows;

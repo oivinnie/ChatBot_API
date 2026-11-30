@@ -58,6 +58,7 @@ async function getConfig(req, res) {
                         const client = clients[0];
                         const situacao = (client.situacao || '').toString().trim().toUpperCase();
                         const dkonline = (client.dkonline || '').toString().trim().toUpperCase();
+                        const dkapp = (client.dkapp || '').toString().trim().toUpperCase();
 
                         if (situacao !== 'A') {
                             return res.status(403).json({
@@ -72,6 +73,14 @@ async function getConfig(req, res) {
                                 success: false,
                                 error: 'ACCESS_DENIED',
                                 message: 'Não foi possível entrar. Entre em contato com o suporte. (Código CB002)'
+                            });
+                        }
+
+                        if (dkapp !== 'S') {
+                            return res.status(403).json({
+                                success: false,
+                                error: 'ACCESS_DENIED',
+                                message: 'Não foi possível entrar. Entre em contato com o suporte. (Código CB003)'
                             });
                         }
                     }
@@ -305,6 +314,7 @@ async function testSchoolToken(req, res) {
 
 async function removeSchool(req, res) {
     const hashParam = req.query.i || req.query.hash || (req.body && (req.body.i || req.body.hash));
+    const newPrincipalRowId = req.query.newPrincipalRowId || (req.body && req.body.newPrincipalRowId) || null;
     const { schoolId } = req.params;
 
     if (!hashParam) {
@@ -313,13 +323,19 @@ async function removeSchool(req, res) {
 
     try {
         const prevConfig = await schoolModel.getSchoolConfig(hashParam);
-        const updatedConfig = await schoolModel.removeManagedSchool(hashParam, schoolId);
+        const result = await schoolModel.removeManagedSchool(hashParam, schoolId, { newPrincipalRowId });
+        const updatedConfig = result.config;
         await sessionModel.clearOptionsCache(prevConfig, hashParam);
         await sessionModel.clearOptionsCache(updatedConfig);
 
         return res.json({
             success: true,
-            message: 'Escola removida da lista.',
+            message: result.principalChanged
+                ? `Escola removida e "${updatedConfig.nome_fantasia || result.newPrincipalId}" definida como nova escola principal.`
+                : 'Escola removida da lista.',
+            principalChanged: !!result.principalChanged,
+            newPrincipalId: result.newPrincipalId || null,
+            newPrincipalHash: result.newPrincipalHash || null,
             is_franchise: !!updatedConfig.is_franchise,
             nome_franquia: updatedConfig.nome_franquia || '',
             suggested_nome_franquia: updatedConfig.suggested_nome_franquia || '',
