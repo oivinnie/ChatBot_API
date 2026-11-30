@@ -122,6 +122,21 @@ function maskToken(token) {
     return `${clean.slice(0, 4)}••••${clean.slice(-4)}`;
 }
 
+function isUnitForPrincipal(unit, mainConfig) {
+    if (!unit || !mainConfig) return false;
+    const principalId = parseInt(mainConfig.id_atendimento, 10);
+    if (!isNaN(principalId)) {
+        const linkedId = unit.id_atendimento_vinculado ? parseInt(unit.id_atendimento_vinculado, 10) : null;
+        const codeId = unit.codigo_empresa ? parseInt(unit.codigo_empresa, 10) : null;
+        if (linkedId === principalId || codeId === principalId) {
+            return true;
+        }
+    }
+    const mainCnpj = (mainConfig.cnpj || '').toString().replace(/\D/g, '');
+    const unitCnpj = (unit.cnpj || '').toString().replace(/\D/g, '');
+    return Boolean(mainCnpj && unitCnpj && mainCnpj === unitCnpj);
+}
+
 function suggestFranchiseName(schools = [], fallbackName = '') {
     let baseName = '';
     if (Array.isArray(schools) && schools.length > 0) {
@@ -666,18 +681,6 @@ async function addManagedSchool(idOrHash, schoolData) {
         }
     }
 
-    if (!duplicateUnit && mainConfig) {
-        const mainId = parseInt(mainConfig.id_atendimento, 10);
-        const mainCnpj = (mainConfig.cnpj || '').toString().replace(/\D/g, '');
-        const tokenMatch = mainConfig.api_token && mainConfig.api_token === cleanToken;
-        const codeMatch = Boolean(incomingCode && mainId && incomingCode === mainId);
-        const cnpjMatch = Boolean(incomingCnpj && mainCnpj && incomingCnpj === mainCnpj);
-
-        if (tokenMatch || codeMatch || cnpjMatch) {
-            duplicateUnit = mainConfig;
-        }
-    }
-
     if (duplicateUnit) {
         const schoolIdentifier = duplicateUnit.codigo_empresa || duplicateUnit.id_atendimento_vinculado || duplicateUnit.id_atendimento || incomingCode || duplicateUnit.nome_fantasia || '';
         const maskedToken = maskToken(duplicateUnit.api_token || cleanToken);
@@ -754,7 +757,7 @@ async function addManagedSchool(idOrHash, schoolData) {
 
     const updatedSchools = await getManagedSchools(principalId, mainConfig);
 
-    if (updatedSchools.length === 1) {
+    if (isUnitForPrincipal({ id_atendimento_vinculado: linkedId, codigo_empresa: codigoEmpresa, cnpj }, mainConfig)) {
         await pool.execute(
             'UPDATE escola_configs SET api_token = ?, cadastro_interessados_link = ?, atendimento_numero = ? WHERE id_atendimento = ?',
             [cleanToken, cadastroLink, atendNum || '', principalId]
@@ -812,7 +815,13 @@ async function removeManagedSchool(idOrHash, schoolRowId) {
         );
     }
 
-    if (deletedLinkedId && deletedLinkedId !== principalId && franqId) {
+    if (isUnitForPrincipal(deletedRow, mainConfig)) {
+        mainConfig.api_token = '';
+        await pool.execute(
+            'UPDATE escola_configs SET api_token = NULL, atendimento_numero = "", cadastro_interessados_link = "" WHERE id_atendimento = ?',
+            [principalId]
+        );
+    } else if (deletedLinkedId && deletedLinkedId !== principalId && franqId) {
         await pool.execute(
             'UPDATE escola_configs SET franquia_id = NULL, api_token = NULL WHERE id_atendimento = ? AND franquia_id = ?',
             [deletedLinkedId, franqId]
@@ -826,10 +835,12 @@ async function removeManagedSchool(idOrHash, schoolRowId) {
         if (only.escola_principal_id !== principalId) {
             await pool.execute('UPDATE franquia_escolas SET escola_principal_id = ? WHERE id = ?', [principalId, only.id]);
         }
-        await pool.execute(
-            'UPDATE escola_configs SET api_token = ?, cadastro_interessados_link = ?, atendimento_numero = ? WHERE id_atendimento = ?',
-            [only.api_token, only.cadastro_interessados_link || '', only.atendimento_numero || '', principalId]
-        );
+        if (isUnitForPrincipal(only, mainConfig)) {
+            await pool.execute(
+                'UPDATE escola_configs SET api_token = ?, cadastro_interessados_link = ?, atendimento_numero = ? WHERE id_atendimento = ?',
+                [only.api_token, only.cadastro_interessados_link || '', only.atendimento_numero || '', principalId]
+            );
+        }
     } else if (remaining.length === 0) {
         mainConfig.api_token = '';
         await pool.execute(
@@ -884,10 +895,12 @@ async function updateManagedSchoolsAndFranchise(idOrHash, { nome_franquia, schoo
 
     if (managedSchools.length === 1) {
         const only = managedSchools[0];
-        await pool.execute(
-            'UPDATE escola_configs SET api_token = ?, cadastro_interessados_link = ?, atendimento_numero = ? WHERE id_atendimento = ?',
-            [only.api_token, only.cadastro_interessados_link || '', only.atendimento_numero || '', principalId]
-        );
+        if (isUnitForPrincipal(only, mainConfig)) {
+            await pool.execute(
+                'UPDATE escola_configs SET api_token = ?, cadastro_interessados_link = ?, atendimento_numero = ? WHERE id_atendimento = ?',
+                [only.api_token, only.cadastro_interessados_link || '', only.atendimento_numero || '', principalId]
+            );
+        }
     }
 
     const activeFranchiseId = await syncFranchiseRecord(mainConfig, managedSchools, nome_franquia);

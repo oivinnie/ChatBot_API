@@ -741,8 +741,7 @@ async function handleAddSchool() {
         return;
     }
 
-    const existingTokenMatch = (schoolsData || []).find(s => s && s.api_token && s.api_token.trim() === tokenVal)
-        || (typeof currentConfig !== 'undefined' && currentConfig && currentConfig.api_token && currentConfig.api_token.trim() === tokenVal ? currentConfig : null);
+    const existingTokenMatch = (schoolsData || []).find(s => s && s.api_token && s.api_token.trim() === tokenVal);
     if (existingTokenMatch) {
         const sid = existingTokenMatch.codigo_empresa || existingTokenMatch.id_atendimento_vinculado || existingTokenMatch.id_atendimento || existingTokenMatch.nome_fantasia || '';
         const masked = maskToken(existingTokenMatch.api_token);
