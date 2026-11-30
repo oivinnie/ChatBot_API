@@ -58,6 +58,7 @@ async function getInfo(req, res) {
             theme,
             id_atendimento,
             nome_fantasia,
+            is_demo: Boolean(school && school.is_demo),
             is_franchise: !!(school && school.is_franchise),
             nome_franquia: (school && school.nome_franquia) || '',
             logo,

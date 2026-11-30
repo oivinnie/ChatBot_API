@@ -1,4 +1,5 @@
-if (window.location.search.includes('iframe=true') || window.self !== window.top) {
+const isIframeMode = window.location.search.includes('iframe=true') || window.self !== window.top;
+if (isIframeMode) {
     document.body.classList.add('iframe-mode');
 }
 
@@ -56,6 +57,29 @@ const hash = urlParams.get('i') || urlParams.get('hash') || '';
 const chatLog = document.getElementById('chatLog');
 const userInput = document.getElementById('userInput');
 const sendBtn = document.getElementById('sendBtn');
+const demoWidgetLauncher = document.getElementById('demoWidgetLauncher');
+const demoWidgetBubble = document.getElementById('demoWidgetBubble');
+
+let isDemoMode = !isIframeMode && (!hash || hash === 'demo');
+let isDemoChatOpen = true;
+let currentBotEmoji = '🤖';
+
+function syncDemoWidgetUI() {
+    document.body.classList.toggle('demo-mode', isDemoMode);
+    if (!isDemoMode) {
+        document.body.classList.remove('demo-chat-collapsed');
+        return;
+    }
+    document.body.classList.toggle('demo-chat-collapsed', !isDemoChatOpen);
+    if (demoWidgetLauncher) {
+        demoWidgetLauncher.textContent = isDemoChatOpen ? '✕' : currentBotEmoji;
+        const label = isDemoChatOpen ? 'Recolher chat' : 'Reabrir chat';
+        demoWidgetLauncher.title = label;
+        demoWidgetLauncher.setAttribute('aria-label', label);
+    }
+}
+
+syncDemoWidgetUI();
 
 // Parser simples para formatar Markdown na interface do chat (negrito, links e codigo)
 function parseMarkdown(text) {
@@ -269,6 +293,18 @@ function applyBotInfo(infoData) {
     if (infoData.theme) {
         applyTheme(infoData.theme);
     }
+    if (infoData.emoji) {
+        currentBotEmoji = infoData.emoji;
+    }
+    if (demoWidgetBubble && infoData.widget_text) {
+        demoWidgetBubble.textContent = String(infoData.widget_text).trim().substring(0, 20) || 'Posso ajudar?';
+    }
+    if (infoData.is_demo === false && hash) {
+        isDemoMode = false;
+    } else if (infoData.is_demo === true && !isIframeMode) {
+        isDemoMode = true;
+    }
+    syncDemoWidgetUI();
 }
 
 function applyBlockedState(infoData) {
@@ -367,6 +403,13 @@ async function initChat() {
 }
 
 // Event Listeners
+if (demoWidgetLauncher) {
+    demoWidgetLauncher.addEventListener('click', () => {
+        if (!isDemoMode) return;
+        isDemoChatOpen = !isDemoChatOpen;
+        syncDemoWidgetUI();
+    });
+}
 sendBtn.addEventListener('click', () => sendMessage());
 userInput.addEventListener('keypress', (e) => {
     if (e.key === 'Enter') {

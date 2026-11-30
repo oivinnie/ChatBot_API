@@ -6,10 +6,23 @@
     <meta name="darkreader-lock">
     <meta name="color-scheme" content="light only">
     <title>Assistente Virtual - DKSOFT</title>
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=2">
 	<link rel="icon" href="/favicon.ico?v=2" type="image/x-icon">
 </head>
 <body>
+    <a href="/admin" id="demoAdminBtn" class="demo-admin-btn" title="Ir para o Painel Administrativo">
+        <span>⚙️</span>
+        <span>Painel Admin</span>
+    </a>
+
+    <div id="demoCollapsedHint" class="demo-collapsed-hint" aria-live="polite">
+        <div class="demo-collapsed-card">
+            <div class="demo-collapsed-icon">💬</div>
+            <p class="demo-collapsed-title">Chat recolhido</p>
+            <p class="demo-collapsed-subtitle">Clique no widget para reabrir</p>
+        </div>
+    </div>
+
     <div class="container">
         <!-- Header -->
         <header class="header">
@@ -38,6 +51,9 @@
         </footer>
     </div>
 
-    <script src="app.js?v=2"></script>
+    <div id="demoWidgetBubble" class="demo-widget-bubble">Posso ajudar?</div>
+    <button type="button" id="demoWidgetLauncher" class="demo-widget-launcher" title="Recolher chat" aria-label="Recolher chat">✕</button>
+
+    <script src="app.js?v=3"></script>
 </body>
 </html>
