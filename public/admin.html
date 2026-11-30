@@ -6,7 +6,7 @@
     <meta name="darkreader-lock">
     <meta name="color-scheme" content="light only">
     <title>Configurações do chatbot DKSoft</title>
-    <link rel="stylesheet" href="style.css?v=6">
+    <link rel="stylesheet" href="style.css?v=8">
 	<link rel="icon" href="/favicon.ico?v=2" type="image/x-icon">
     <script>
         // Proteção extra contra versões antigas do Dark Reader que ignoram <meta name="darkreader-lock">
@@ -389,6 +389,17 @@
                             <img id="waQrImage" src="" alt="WhatsApp QR Code" style="width: 200px; height: 200px; display: block;">
                         </div>
 
+                        <div id="waPairingCodeContainer" class="wa-pairing-code-box" style="display: none;">
+                            <div class="wa-pairing-instructions">
+                                No WhatsApp deste celular: <strong>Aparelhos conectados → Conectar aparelho → Conectar com número de telefone</strong> e digite o código:
+                            </div>
+                            <div id="waPairingCodeText" class="wa-pairing-code-value">----</div>
+                            <div class="wa-pairing-actions">
+                                <button type="button" id="waCopyPairingCodeBtn" class="btn-copy-small">📋 Copiar Código</button>
+                                <button type="button" id="waCancelPairingBtn" class="btn-copy-small wa-cancel-pair-btn">Cancelar</button>
+                            </div>
+                        </div>
+
                         <div id="waIconContainer" style="font-size: 48px; margin-bottom: 15px;">
                             ⏳
                         </div>
@@ -400,6 +411,14 @@
                         <button type="button" id="waActivateBtn" class="admin-btn btn-save" style="display: none; width: auto; padding: 10px 24px; margin-top: 10px; min-width: 140px; background: #10b981; border-color: #10b981;">
                             <span>Ativar</span>
                         </button>
+
+                        <div id="waMobilePairWrap" class="wa-mobile-pair-only" style="display: none;">
+                            <div class="wa-mobile-pair-divider">ou conectar neste celular</div>
+                            <input type="tel" id="waPairPhoneInput" class="wa-pair-phone-input" placeholder="WhatsApp com DDD (ex: (11) 99999-9999)">
+                            <button type="button" id="waPairBtn" class="admin-btn btn-save wa-pair-btn">
+                                <span>📱 Conectar com Código</span>
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -511,6 +530,6 @@
         </div>
     </div>
 
-    <script src="admin.js?v=10"></script>
+    <script src="admin.js?v=11"></script>
 </body>
 </html>

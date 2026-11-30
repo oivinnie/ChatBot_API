@@ -10,7 +10,8 @@ const {
     useMultiFileAuthState,
     DisconnectReason,
     fetchLatestBaileysVersion,
-    makeCacheableSignalKeyStore
+    makeCacheableSignalKeyStore,
+    Browsers
 } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const qrcode = require('qrcode');
@@ -27,6 +28,8 @@ const sendQueues = {};
 const whatsappClients = {};
 const whatsappStatuses = {}; // hash -> status
 const whatsappQrData = {}; // hash -> qrData
+const whatsappPairingCodes = {}; // hash -> pairingCode
+const whatsappPairingErrors = {}; // hash -> error message
 const isInitializingWhatsApp = {}; // hash -> boolean
 const whatsappManualInitRequested = {}; // hash -> boolean
 const sendingAutomatedFor = new Set(); // recipientId
@@ -144,7 +147,9 @@ async function destroyWhatsAppClient(schoolHash) {
     isInitializingWhatsApp[schoolHash] = false;
 }
 
-async function initWhatsApp(schoolHash, schoolConfig) {
+async function initWhatsApp(schoolHash, schoolConfig, options = {}) {
+    const pairingPhone = options && options.pairingPhone ? String(options.pairingPhone).replace(/\D/g, '') : '';
+
     if (isInitializingWhatsApp[schoolHash]) {
         console.log(`[${schoolConfig.nome_fantasia || schoolHash}] WhatsApp Client (Baileys) já está inicializando, ignorando.`);
         return;
@@ -157,6 +162,8 @@ async function initWhatsApp(schoolHash, schoolConfig) {
     console.log(`[${schoolConfig.nome_fantasia || schoolHash}] Inicializando WhatsApp Client (Baileys WebSocket)...`);
     whatsappStatuses[schoolHash] = 'INITIALIZING';
     whatsappQrData[schoolHash] = null;
+    whatsappPairingCodes[schoolHash] = null;
+    whatsappPairingErrors[schoolHash] = null;
 
     try {
         const sessionDir = path.join(env.ROOT_DIR, '.baileys_auth', `session_${schoolHash}`);
@@ -167,6 +174,10 @@ async function initWhatsApp(schoolHash, schoolConfig) {
         const { state, saveCreds } = await useMultiFileAuthState(sessionDir);
         const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: [2, 3000, 1017531287] }));
 
+        const browserTuple = (Browsers && typeof Browsers.macOS === 'function')
+            ? Browsers.macOS('Chrome')
+            : ['Mac OS', 'Chrome', '14.4.1'];
+
         const sock = makeWASocket({
             version,
             logger,
@@ -175,10 +186,12 @@ async function initWhatsApp(schoolHash, schoolConfig) {
                 creds: state.creds,
                 keys: makeCacheableSignalKeyStore(state.keys, logger)
             },
-            browser: ['DKSOFT Chatbot', 'Chrome', '1.0.0'],
+            browser: browserTuple,
             generateHighQualityLinkPreview: true,
             markOnlineOnConnect: true
         });
+
+        let pairingCodeRequested = false;
 
         sock.ev.on('creds.update', saveCreds);
 
@@ -193,6 +206,7 @@ async function initWhatsApp(schoolHash, schoolConfig) {
                     console.log(`[${schoolConfig.nome_fantasia || schoolHash}] Sessão expirada/inválida detectada no startup. Encerrando soquete para poupar recursos...`);
                     whatsappStatuses[schoolHash] = 'DISCONNECTED';
                     whatsappQrData[schoolHash] = null;
+                    whatsappPairingCodes[schoolHash] = null;
                     isInitializingWhatsApp[schoolHash] = false;
 
                     setTimeout(async () => {
@@ -203,6 +217,33 @@ async function initWhatsApp(schoolHash, schoolConfig) {
                             console.error(`[${schoolHash}] Erro ao destruir cliente zumbi do startup:`, destroyErr.message);
                         }
                     }, 1000);
+                    return;
+                }
+
+                if (pairingPhone) {
+                    if (!pairingCodeRequested && !sock.authState.creds.registered) {
+                        pairingCodeRequested = true;
+                        await delay(1000);
+                        try {
+                            const rawCode = await sock.requestPairingCode(pairingPhone);
+                            const cleanCode = String(rawCode || '').trim().toUpperCase();
+                            const formattedCode = (cleanCode.length === 8 && !cleanCode.includes('-'))
+                                ? `${cleanCode.slice(0, 4)}-${cleanCode.slice(4)}`
+                                : cleanCode;
+                            whatsappPairingCodes[schoolHash] = formattedCode;
+                            whatsappPairingErrors[schoolHash] = null;
+                            whatsappStatuses[schoolHash] = 'PAIRING_READY';
+                            console.log(`[${schoolConfig.nome_fantasia || schoolHash}] Código de pareamento gerado para WhatsApp.`);
+                        } catch (pairErr) {
+                            console.error(`[${schoolConfig.nome_fantasia || schoolHash}] Erro ao gerar código de pareamento:`, pairErr);
+                            whatsappPairingCodes[schoolHash] = null;
+                            whatsappPairingErrors[schoolHash] = pairErr.message || 'Não foi possível gerar o código de pareamento.';
+                            whatsappStatuses[schoolHash] = 'DISCONNECTED';
+                            isInitializingWhatsApp[schoolHash] = false;
+                            await destroyWhatsAppClient(schoolHash);
+                            await cleanSessionFolder(schoolHash);
+                        }
+                    }
                     return;
                 }
 
@@ -218,23 +259,29 @@ async function initWhatsApp(schoolHash, schoolConfig) {
                 console.log(`[${schoolConfig.nome_fantasia || schoolHash}] WhatsApp Client (Baileys) conectado e pronto!`);
                 whatsappStatuses[schoolHash] = 'CONNECTED';
                 whatsappQrData[schoolHash] = null;
+                whatsappPairingCodes[schoolHash] = null;
+                whatsappPairingErrors[schoolHash] = null;
                 isInitializingWhatsApp[schoolHash] = false;
                 whatsappManualInitRequested[schoolHash] = false;
                 clientInitTime[schoolHash] = Date.now();
             } else if (connection === 'close') {
                 const statusCode = lastDisconnect?.error?.output?.statusCode;
-                const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+                const isRestartRequired = statusCode === DisconnectReason.restartRequired;
+                const isRegistered = Boolean(sock.authState && sock.authState.creds && sock.authState.creds.registered);
+                const shouldReconnect = statusCode !== DisconnectReason.loggedOut && (isRegistered || isRestartRequired);
                 console.log(`[${schoolConfig.nome_fantasia || schoolHash}] Conexão WhatsApp encerrada (código ${statusCode || 'desconhecido'}). Reconectar: ${shouldReconnect}`);
 
                 whatsappStatuses[schoolHash] = 'DISCONNECTED';
                 whatsappQrData[schoolHash] = null;
+                whatsappPairingCodes[schoolHash] = null;
 
                 await destroyWhatsAppClient(schoolHash);
 
                 if (shouldReconnect) {
-                    scheduleAutoReconnect(schoolHash, 5000);
+                    scheduleAutoReconnect(schoolHash, isRestartRequired ? 1000 : 5000);
                 } else {
-                    console.warn(`[WhatsApp - ${schoolHash}] Sessão encerrada (LOGOUT). Limpando pasta de sessão...`);
+                    console.warn(`[WhatsApp - ${schoolHash}] Sessão encerrada (LOGOUT ou pareamento cancelado). Limpando pasta de sessão...`);
+                    whatsappManualInitRequested[schoolHash] = false;
                     await cleanSessionFolder(schoolHash);
                     isInitializingWhatsApp[schoolHash] = false;
                 }
@@ -375,9 +422,71 @@ async function startWhatsAppForActiveSchools() {
     }
 }
 
+function normalizePairingPhone(rawPhone) {
+    let digits = String(rawPhone || '').replace(/\D/g, '');
+    if (digits.startsWith('0') && digits.length > 10) {
+        digits = digits.replace(/^0+/, '');
+    }
+    if (digits.length === 10 || digits.length === 11) {
+        digits = `55${digits}`;
+    }
+    if (digits.length < 10 || digits.length > 15) {
+        return null;
+    }
+    return digits;
+}
+
+async function requestPairing(hash, rawPhone) {
+    const normalizedPhone = normalizePairingPhone(rawPhone);
+    if (!normalizedPhone) {
+        throw new Error('Informe um número de WhatsApp válido com DDD (ex: (11) 99999-9999).');
+    }
+
+    if (whatsappStatuses[hash] === 'CONNECTED' && whatsappClients[hash]) {
+        return { status: 'CONNECTED', pairingCode: null };
+    }
+
+    const schoolConfig = await schoolModel.getSchoolConfig(hash);
+    if (!schoolConfig) {
+        throw new Error('Escola não encontrada.');
+    }
+
+    await destroyWhatsAppClient(hash);
+    await cleanSessionFolder(hash);
+
+    whatsappManualInitRequested[hash] = true;
+    whatsappStatuses[hash] = 'INITIALIZING';
+    whatsappQrData[hash] = null;
+    whatsappPairingCodes[hash] = null;
+    whatsappPairingErrors[hash] = null;
+
+    initWhatsApp(hash, schoolConfig, { pairingPhone: normalizedPhone });
+
+    const deadline = Date.now() + 18000;
+    while (Date.now() < deadline) {
+        if (whatsappPairingCodes[hash]) {
+            return {
+                status: whatsappStatuses[hash],
+                pairingCode: whatsappPairingCodes[hash]
+            };
+        }
+        if (whatsappPairingErrors[hash]) {
+            throw new Error(whatsappPairingErrors[hash]);
+        }
+        if (whatsappStatuses[hash] === 'CONNECTED') {
+            return { status: 'CONNECTED', pairingCode: null };
+        }
+        await delay(250);
+    }
+
+    throw new Error('Tempo esgotado ao gerar o código de pareamento. Tente novamente.');
+}
+
 async function getStatusInfo(hash, shouldInit = false) {
     let status = whatsappStatuses[hash] || 'DISCONNECTED';
     const qr = whatsappQrData[hash] || null;
+    const pairingCode = whatsappPairingCodes[hash] || null;
+    const pairingError = whatsappPairingErrors[hash] || null;
     const client = whatsappClients[hash];
     let connectionInfo = null;
 
@@ -403,7 +512,7 @@ async function getStatusInfo(hash, shouldInit = false) {
         };
     }
 
-    return { status, qr, info: connectionInfo };
+    return { status, qr, pairingCode, pairingError, info: connectionInfo };
 }
 
 async function disconnect(hash) {
@@ -411,6 +520,9 @@ async function disconnect(hash) {
 
     whatsappStatuses[hash] = 'DISCONNECTING';
     whatsappQrData[hash] = null;
+    whatsappPairingCodes[hash] = null;
+    whatsappPairingErrors[hash] = null;
+    whatsappManualInitRequested[hash] = false;
     isInitializingWhatsApp[hash] = true;
 
     try {
@@ -442,6 +554,7 @@ module.exports = {
     destroyWhatsAppClient,
     cleanSessionFolder,
     startWhatsAppForActiveSchools,
+    requestPairing,
     getStatusInfo,
     disconnect,
     ensureDisconnectedStatus

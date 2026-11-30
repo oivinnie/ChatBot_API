@@ -1355,10 +1355,25 @@ document.addEventListener('click', (e) => {
 const waStatusText = document.getElementById('waStatusText');
 const waQrContainer = document.getElementById('waQrContainer');
 const waQrImage = document.getElementById('waQrImage');
+const waPairingCodeContainer = document.getElementById('waPairingCodeContainer');
+const waPairingCodeText = document.getElementById('waPairingCodeText');
+const waCopyPairingCodeBtn = document.getElementById('waCopyPairingCodeBtn');
+const waCancelPairingBtn = document.getElementById('waCancelPairingBtn');
 const waIconContainer = document.getElementById('waIconContainer');
 const waDisconnectBtn = document.getElementById('waDisconnectBtn');
 const waRefreshBtn = document.getElementById('waRefreshBtn');
 const waActivateBtn = document.getElementById('waActivateBtn');
+const waMobilePairWrap = document.getElementById('waMobilePairWrap');
+const waPairPhoneInput = document.getElementById('waPairPhoneInput');
+const waPairBtn = document.getElementById('waPairBtn');
+
+attachMaskedInput(waPairPhoneInput, formatPhone);
+
+function setMobilePairVisible(visible) {
+    if (!waMobilePairWrap) return;
+    waMobilePairWrap.classList.toggle('visible', Boolean(visible));
+    waMobilePairWrap.style.display = visible ? 'flex' : 'none';
+}
 
 async function checkWhatsAppStatus() {
     if (!hash) return;
@@ -1373,17 +1388,40 @@ async function checkWhatsAppStatus() {
                 waStatusText.style.color = 'var(--text-primary)';
             }
             if (waQrContainer) waQrContainer.style.display = 'none';
+            if (waPairingCodeContainer) waPairingCodeContainer.style.display = 'none';
             if (waIconContainer) {
                 waIconContainer.style.display = 'block';
                 waIconContainer.textContent = '⏳';
             }
             if (waDisconnectBtn) waDisconnectBtn.style.display = 'none';
             if (waActivateBtn) waActivateBtn.style.display = 'none';
+            setMobilePairVisible(false);
+        } else if (data.status === 'PAIRING_READY') {
+            if (waStatusText) {
+                waStatusText.textContent = 'Digite o código abaixo no WhatsApp do seu celular';
+                waStatusText.style.color = '#d97706'; // amber
+            }
+            if (waQrContainer) waQrContainer.style.display = 'none';
+            if (data.pairingCode) {
+                if (waPairingCodeText) waPairingCodeText.textContent = data.pairingCode;
+                if (waPairingCodeContainer) waPairingCodeContainer.style.display = 'flex';
+                if (waIconContainer) waIconContainer.style.display = 'none';
+            } else {
+                if (waPairingCodeContainer) waPairingCodeContainer.style.display = 'none';
+                if (waIconContainer) {
+                    waIconContainer.style.display = 'block';
+                    waIconContainer.textContent = '⏳';
+                }
+            }
+            if (waDisconnectBtn) waDisconnectBtn.style.display = 'none';
+            if (waActivateBtn) waActivateBtn.style.display = 'none';
+            setMobilePairVisible(false);
         } else if (data.status === 'QR_READY') {
             if (waStatusText) {
                 waStatusText.textContent = 'Aguardando leitura do QR Code... Se já conectou no celular, aguarde.';
                 waStatusText.style.color = '#d97706'; // amber
             }
+            if (waPairingCodeContainer) waPairingCodeContainer.style.display = 'none';
             
             if (data.qr) {
                 if (waQrImage) waQrImage.src = data.qr;
@@ -1398,6 +1436,7 @@ async function checkWhatsAppStatus() {
             }
             if (waDisconnectBtn) waDisconnectBtn.style.display = 'none';
             if (waActivateBtn) waActivateBtn.style.display = 'none';
+            setMobilePairVisible(false);
         } else if (data.status === 'CONNECTED') {
             let infoText = 'WhatsApp Conectado! Chatbot ativo.';
             if (data.info && data.info.pushname) {
@@ -1408,70 +1447,161 @@ async function checkWhatsAppStatus() {
                 waStatusText.style.color = '#059669'; // green/emerald
             }
             if (waQrContainer) waQrContainer.style.display = 'none';
+            if (waPairingCodeContainer) waPairingCodeContainer.style.display = 'none';
             if (waIconContainer) {
                 waIconContainer.style.display = 'block';
                 waIconContainer.textContent = '✅';
             }
             if (waDisconnectBtn) waDisconnectBtn.style.display = 'inline-block';
             if (waActivateBtn) waActivateBtn.style.display = 'none';
+            setMobilePairVisible(false);
         } else {
             if (waStatusText) {
                 waStatusText.textContent = 'Desconectado';
                 waStatusText.style.color = '#ef4444'; // red
             }
             if (waQrContainer) waQrContainer.style.display = 'none';
+            if (waPairingCodeContainer) waPairingCodeContainer.style.display = 'none';
             if (waIconContainer) {
                 waIconContainer.style.display = 'block';
                 waIconContainer.textContent = '❌';
             }
             if (waDisconnectBtn) waDisconnectBtn.style.display = 'none';
             if (waActivateBtn) waActivateBtn.style.display = 'inline-block';
+            setMobilePairVisible(true);
         }
     } catch (err) {
         console.error('Erro ao verificar status do WhatsApp:', err);
     }
 }
 
-// Ativar o WhatsApp (exibe modal de boas práticas antes de conectar)
+function confirmWhatsAppTerms(onAccepted) {
+    showCustomModal({
+        title: 'Boas Práticas e Termos de Uso',
+        message: `Para garantir o bom funcionamento do seu ChatBot, atente-se às seguintes diretrizes:<br><br>
+                  1. <strong>Respostas Automáticas:</strong> O assistente (bot) responderá às mensagens recebidas de forma 100% autônoma.<br>Enviar mensagens manualmente não o interromperá.<br><br>
+                  2. <strong>Número Exclusivo:</strong> É altamente recomendado utilizar um chip/número exclusivo para o bot, para evitar conflito com conversas pessoais ou de atendimento humano.<br><br>
+                  3. <strong>Políticas da Meta:</strong> Caso ocorra algum tipo de banimento ou restrição ao número por parte do WhatsApp (Meta), a responsabilidade e a solicitação de suporte/desbloqueio devem ser feitas diretamente à Meta.<br>Se o seu número foi restringido recentemente, o bot pode não conseguir responder mensagens por meio dele.`,
+        icon: '📢',
+        isConfirm: true,
+        confirmText: '✅ Estou de acordo',
+        cancelText: 'Cancelar',
+        confirmBg: '#10b981',
+        confirmBorder: '#10b981',
+        onConfirm: onAccepted
+    });
+}
+
+// Ativar o WhatsApp via QR Code (exibe modal de boas práticas antes de conectar)
 if (waActivateBtn) {
     waActivateBtn.addEventListener('click', () => {
         if (!hash) return;
-        
-        showCustomModal({
-            title: 'Boas Práticas e Termos de Uso',
-            message: `Para garantir o bom funcionamento do seu ChatBot, atente-se às seguintes diretrizes:<br><br>
-                      1. <strong>Respostas Automáticas:</strong> O assistente (bot) responderá às mensagens recebidas de forma 100% autônoma.<br>Enviar mensagens manualmente não o interromperá.<br><br>
-                      2. <strong>Número Exclusivo:</strong> É altamente recomendado utilizar um chip/número exclusivo para o bot, para evitar conflito com conversas pessoais ou de atendimento humano.<br><br>
-                      3. <strong>Políticas da Meta:</strong> Caso ocorra algum tipo de banimento ou restrição ao número por parte do WhatsApp (Meta), a responsabilidade e a solicitação de suporte/desbloqueio devem ser feitas diretamente à Meta.<br>Se o seu número foi restringido recentemente, o bot pode não conseguir responder mensagens por meio dele.`,
-            icon: '📢',
-            isConfirm: true,
-            confirmText: '✅ Estou de acordo',
-            cancelText: 'Cancelar',
-            confirmBg: '#10b981',
-            confirmBorder: '#10b981',
-            onConfirm: async () => {
-                if (waStatusText) {
-                    waStatusText.textContent = 'Inicializando WhatsApp...';
-                    waStatusText.style.color = 'var(--text-primary)';
-                }
-                if (waQrContainer) waQrContainer.style.display = 'none';
-                if (waIconContainer) {
-                    waIconContainer.style.display = 'block';
-                    waIconContainer.textContent = '⏳';
-                }
-                if (waActivateBtn) waActivateBtn.style.display = 'none';
-                
-                try {
-                    const response = await fetch(`/api/whatsapp/status?i=${encodeURIComponent(hash)}&init=true`);
-                    if (handleAuthFailure(response)) return;
-                    await response.json();
-                    checkWhatsAppStatus();
-                } catch (err) {
-                    console.error('Erro ao iniciar o WhatsApp:', err);
-                    showCustomModal({ title: 'Erro', message: 'Falha ao iniciar o WhatsApp. Tente novamente.', icon: '❌' });
-                }
+        confirmWhatsAppTerms(async () => {
+            if (waStatusText) {
+                waStatusText.textContent = 'Inicializando WhatsApp...';
+                waStatusText.style.color = 'var(--text-primary)';
+            }
+            if (waQrContainer) waQrContainer.style.display = 'none';
+            if (waPairingCodeContainer) waPairingCodeContainer.style.display = 'none';
+            if (waIconContainer) {
+                waIconContainer.style.display = 'block';
+                waIconContainer.textContent = '⏳';
+            }
+            if (waActivateBtn) waActivateBtn.style.display = 'none';
+            setMobilePairVisible(false);
+
+            try {
+                const response = await fetch(`/api/whatsapp/status?i=${encodeURIComponent(hash)}&init=true`);
+                if (handleAuthFailure(response)) return;
+                await response.json();
+                checkWhatsAppStatus();
+            } catch (err) {
+                console.error('Erro ao iniciar o WhatsApp:', err);
+                showCustomModal({ title: 'Erro', message: 'Falha ao iniciar o WhatsApp. Tente novamente.', icon: '❌' });
             }
         });
+    });
+}
+
+// Conectar WhatsApp por código de pareamento (apenas telas menores / celular)
+if (waPairBtn) {
+    waPairBtn.addEventListener('click', () => {
+        if (!hash) return;
+        const phoneDigits = waPairPhoneInput ? waPairPhoneInput.value.replace(/\D/g, '') : '';
+        if (phoneDigits.length < 10 || phoneDigits.length > 15) {
+            showAlert('error', 'Informe um número de WhatsApp válido com DDD (ex: (11) 99999-9999).');
+            if (waPairPhoneInput) waPairPhoneInput.focus();
+            return;
+        }
+
+        confirmWhatsAppTerms(async () => {
+            if (waStatusText) {
+                waStatusText.textContent = 'Gerando código de pareamento...';
+                waStatusText.style.color = 'var(--text-primary)';
+            }
+            if (waQrContainer) waQrContainer.style.display = 'none';
+            if (waPairingCodeContainer) waPairingCodeContainer.style.display = 'none';
+            if (waIconContainer) {
+                waIconContainer.style.display = 'block';
+                waIconContainer.textContent = '⏳';
+            }
+            if (waActivateBtn) waActivateBtn.style.display = 'none';
+            setMobilePairVisible(false);
+
+            try {
+                const response = await fetch('/api/whatsapp/pair', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ hash, phone: phoneDigits })
+                });
+                if (handleAuthFailure(response)) return;
+                const data = await response.json();
+                if (!response.ok || !data.success) {
+                    showAlert('error', data.error || 'Não foi possível gerar o código de pareamento.');
+                }
+                checkWhatsAppStatus();
+            } catch (err) {
+                console.error('Erro ao parear WhatsApp por código:', err);
+                showAlert('error', 'Falha ao gerar o código de pareamento. Tente novamente.');
+                checkWhatsAppStatus();
+            }
+        });
+    });
+}
+
+if (waCopyPairingCodeBtn && waPairingCodeText) {
+    waCopyPairingCodeBtn.addEventListener('click', () => {
+        const code = (waPairingCodeText.textContent || '').trim();
+        if (!code) return;
+        copyTextToClipboard(code).then(() => {
+            const original = waCopyPairingCodeBtn.textContent;
+            waCopyPairingCodeBtn.textContent = '✅ Copiado!';
+            waCopyPairingCodeBtn.classList.add('btn-success-feedback');
+            setTimeout(() => {
+                waCopyPairingCodeBtn.textContent = original;
+                waCopyPairingCodeBtn.classList.remove('btn-success-feedback');
+            }, 1800);
+        }).catch(() => {
+            showAlert('error', 'Não foi possível copiar o código.');
+        });
+    });
+}
+
+if (waCancelPairingBtn) {
+    waCancelPairingBtn.addEventListener('click', async () => {
+        if (!hash) return;
+        try {
+            const response = await fetch('/api/whatsapp/disconnect', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ hash })
+            });
+            if (handleAuthFailure(response)) return;
+            await response.json();
+            checkWhatsAppStatus();
+        } catch (err) {
+            checkWhatsAppStatus();
+        }
     });
 }
 
