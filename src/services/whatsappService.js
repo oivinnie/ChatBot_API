@@ -174,9 +174,11 @@ async function initWhatsApp(schoolHash, schoolConfig, options = {}) {
         const { state, saveCreds } = await useMultiFileAuthState(sessionDir);
         const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: [2, 3000, 1017531287] }));
 
-        const browserTuple = (Browsers && typeof Browsers.macOS === 'function')
-            ? Browsers.macOS('Chrome')
-            : ['Mac OS', 'Chrome', '14.4.1'];
+        const browserTuple = pairingPhone
+            ? ((Browsers && typeof Browsers.macOS === 'function')
+                ? Browsers.macOS('Chrome')
+                : ['Mac OS', 'Chrome', '14.4.1'])
+            : ['DK Chatbot', 'Chrome', '1.0.0'];
 
         const sock = makeWASocket({
             version,
