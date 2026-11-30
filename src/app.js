@@ -10,15 +10,20 @@ const viewController = require('./controllers/viewController');
 
 const app = express();
 
+app.set('trust proxy', 1);
 app.use(express.json());
 
-// Middleware para habilitar CORS (Cross-Origin Resource Sharing)
+// Middleware para habilitar CORS apenas em rotas públicas (widget/chat), mantendo rotas admin same-origin
 app.use((req, res, next) => {
-    res.header('Access-Control-Allow-Origin', '*');
-    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept');
-    res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    if (req.method === 'OPTIONS') {
-        return res.sendStatus(200);
+    const reqPath = req.path || '';
+    const isAdminOrAuthRoute = reqPath.startsWith('/api/config') || reqPath.startsWith('/api/escola') || reqPath.startsWith('/api/whatsapp');
+    if (!isAdminOrAuthRoute) {
+        res.header('Access-Control-Allow-Origin', '*');
+        res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept');
+        res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+        if (req.method === 'OPTIONS') {
+            return res.sendStatus(200);
+        }
     }
     next();
 });

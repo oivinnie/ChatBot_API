@@ -26,7 +26,7 @@ async function getInfo(req, res) {
     const logo = null;
 
     try {
-        const school = hash ? await schoolModel.getSchoolConfig(hash) : null;
+        const school = hash ? await schoolModel.getSchoolConfig(hash, { allowNumericId: false }) : null;
         if (rawHash && !school) {
             return res.status(404).json({
                 error: 'SCHOOL_NOT_FOUND',

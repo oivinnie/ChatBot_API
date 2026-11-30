@@ -3,6 +3,10 @@
  * Copyright © 2026.
  */
 
+window.dkchatbot = function dkchatbot() {
+    return 'Vinicius P Barbosa';
+};
+
 const themes = {
     indigo: {
         bgColor: '#e0e7ff',
@@ -44,9 +48,8 @@ function applyTheme(themeName) {
     document.body.style.backgroundImage = theme.bodyBg;
 }
 
-// Obtém o parâmetro i (ou hash) da URL query parameter
-const urlParams = new URLSearchParams(window.location.search);
-let hash = urlParams.get('i') || urlParams.get('hash') || '';
+// Hash público do widget (carregado em memória somente após autenticação via sessão HttpOnly)
+let hash = '';
 
 // DOM Elements - Login Section
 const loginSection = document.getElementById('loginSection');
@@ -166,28 +169,72 @@ function updateWidgetPreview() {
     }
 }
 
-// Controla o fluxo de exibição das telas
-function setupPageFlow() {
-    if (hash) {
-        localStorage.setItem('school_hash', hash);
-        document.body.classList.add('admin-panel-active');
-        loginSection.style.display = 'none';
-        configSection.style.display = 'flex';
-        loadConfig();
-        checkWhatsAppStatus();
-        // Polling do WhatsApp a cada 3 segundos
-        setInterval(checkWhatsAppStatus, 3000);
-    } else {
-        document.body.classList.remove('admin-panel-active');
-        loginSection.style.display = 'flex';
-        configSection.style.display = 'none';
-        applyTheme('indigo'); // Tema padrão para login
+let waPollingTimer = null;
+
+function showLoginView() {
+    if (waPollingTimer) {
+        clearInterval(waPollingTimer);
+        waPollingTimer = null;
     }
+    hash = '';
+    document.body.classList.remove('admin-panel-active');
+    loginSection.style.display = 'flex';
+    configSection.style.display = 'none';
+    applyTheme('indigo'); // Tema padrão para login
+}
+
+function redirectToLogin() {
+    localStorage.removeItem('school_hash');
+    if (window.location.search) {
+        window.history.replaceState(null, '', window.location.pathname);
+    }
+    showLoginView();
+}
+
+function handleAuthFailure(response) {
+    if (response && response.status === 401) {
+        redirectToLogin();
+        return true;
+    }
+    return false;
+}
+
+// Controla o fluxo de exibição das telas usando a sessão autenticada no servidor
+async function setupPageFlow() {
+    if (waPollingTimer) {
+        clearInterval(waPollingTimer);
+        waPollingTimer = null;
+    }
+    if (window.location.search) {
+        window.history.replaceState(null, '', window.location.pathname);
+    }
+
+    try {
+        const sessionRes = await fetch('/api/escola/session');
+        const sessionData = await sessionRes.json().catch(() => ({ authenticated: false }));
+        if (sessionRes.ok && sessionData.authenticated) {
+            document.body.classList.add('admin-panel-active');
+            loginSection.style.display = 'none';
+            configSection.style.display = 'flex';
+            await loadConfig();
+            checkWhatsAppStatus();
+            waPollingTimer = setInterval(checkWhatsAppStatus, 3000);
+            return;
+        }
+    } catch (err) {
+        console.error('Erro ao verificar sessão do painel:', err);
+    }
+
+    showLoginView();
 }
 
 // Desloga/Troca de escola
-function logoutSchool() {
-    window.location.href = 'admin.html';
+async function logoutSchool() {
+    try {
+        await fetch('/api/escola/logout', { method: 'POST' });
+    } catch (err) {}
+    localStorage.removeItem('school_hash');
+    showLoginView();
 }
 
 // Habilita ou desabilita campos de configuração
@@ -378,6 +425,7 @@ async function testSingleSchoolToken(schoolId) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ hash })
         });
+        if (handleAuthFailure(res)) return;
         const data = await res.json();
         const isValid = Boolean(res.ok && data.valid);
         schoolHealthState.set(key, {
@@ -405,6 +453,7 @@ async function checkAllSchoolsHealth() {
 
     try {
         const res = await fetch(`/api/config/escolas/health?i=${encodeURIComponent(hash)}`);
+        if (handleAuthFailure(res)) return;
         const data = await res.json();
         if (!res.ok || !data.success || !data.results) {
             throw new Error((data && data.error) || 'Falha ao verificar conexões.');
@@ -444,7 +493,7 @@ function renderSchoolsListOnly() {
         : indexedSchools.filter(({ school }) => {
             const unitId = String(school.id_atendimento_vinculado || school.codigo_empresa || '').toLowerCase();
             const unitName = String(school.nome_fantasia || '').toLowerCase();
-            const tokenStr = String(school.api_token || '').toLowerCase();
+            const tokenStr = String(school.masked_token || '').toLowerCase();
             return unitId.includes(normalizedFilter) || unitName.includes(normalizedFilter) || tokenStr.includes(normalizedFilter);
         });
 
@@ -490,7 +539,7 @@ function renderSchoolsListOnly() {
                     <span class="school-order-badge">${orderIndex}º</span>
                     <div class="school-item-title-wrap">
                         <span class="school-item-name">🏢 ${escapeHtml(displayTitle)}</span>
-                        <span class="school-token-pill" title="Token validado na API DKSOFT">🔑 ${escapeHtml(maskToken(school.api_token))}</span>
+                        <span class="school-token-pill" title="Token validado na API DKSOFT">🔑 ${escapeHtml(school.masked_token || maskToken(school.api_token))}</span>
                     </div>
                 </div>
                 <div class="school-identity-health">
@@ -606,11 +655,11 @@ function mergeServerSchoolsPreservingEdits(serverSchools) {
 
 // Carrega as configuracoes atuais do servidor
 async function loadConfig() {
-    if (!hash) return;
     disableConfigFields(false);
 
     try {
-        const response = await fetch(`/api/config?i=${hash}`);
+        const response = await fetch('/api/config');
+        if (handleAuthFailure(response)) return;
         if (response.status === 404) {
             window.location.href = '/404.html';
             return;
@@ -618,6 +667,10 @@ async function loadConfig() {
         if (response.status === 403) {
             const errData = await response.json().catch(() => ({}));
             localStorage.removeItem('school_hash');
+            if (errData.error === 'FORBIDDEN') {
+                redirectToLogin();
+                return;
+            }
             showCustomModal({
                 title: 'Atenção',
                 message: errData.message || 'Não foi possível entrar. Entre em contato com o suporte.',
@@ -632,6 +685,7 @@ async function loadConfig() {
             throw new Error(`Erro ao carregar configurações (${response.status})`);
         }
         const config = await response.json();
+        hash = config.hash || '';
 
         primarySchoolInfo = {
             id_atendimento: config.id_atendimento || '',
@@ -668,9 +722,8 @@ async function loadConfig() {
         markDirty(false);
 
         // Atualiza a visualização do chat em nova aba (equivalente ao antigo Voltar ao Chat)
-        if (widgetTestLink) {
-            const searchQuery = window.location.search || `?i=${encodeURIComponent(hash)}`;
-            widgetTestLink.href = `index.html${searchQuery}`;
+        if (widgetTestLink && hash) {
+            widgetTestLink.href = `index.html?i=${encodeURIComponent(hash)}`;
         }
 
         // Testa conexão e token de todas as escolas incluídas automaticamente ao abrir o painel
@@ -759,17 +812,6 @@ async function handleAddSchool() {
         return;
     }
 
-    const existingTokenMatch = (schoolsData || []).find(s => s && s.api_token && s.api_token.trim() === tokenVal);
-    if (existingTokenMatch) {
-        const sid = existingTokenMatch.codigo_empresa || existingTokenMatch.id_atendimento_vinculado || existingTokenMatch.id_atendimento || existingTokenMatch.nome_fantasia || '';
-        const masked = maskToken(existingTokenMatch.api_token);
-        if (addSchoolError) {
-            addSchoolError.textContent = `A escola ${sid} já foi adicionada com o token ${masked}`;
-            addSchoolError.style.display = 'block';
-        }
-        return;
-    }
-
     if (confirmAddSchoolBtn) {
         confirmAddSchoolBtn.disabled = true;
         confirmAddSchoolBtn.querySelector('span').textContent = 'Validando token e rotas...';
@@ -786,6 +828,10 @@ async function handleAddSchool() {
                 cadastro_interessados_link: cadastroVal
             })
         });
+        if (handleAuthFailure(response)) {
+            closeAddSchoolModal();
+            return;
+        }
 
         const data = await response.json();
 
@@ -859,6 +905,7 @@ async function executeRemoveSchool(schoolId, newPrincipalRowId = null) {
             url += `&newPrincipalRowId=${encodeURIComponent(newPrincipalRowId)}`;
         }
         const response = await fetch(url, { method: 'DELETE' });
+        if (handleAuthFailure(response)) return;
         const data = await response.json();
         if (!response.ok || !data.success) {
             showAlert('error', data.error || 'Falha ao excluir a escola.');
@@ -867,8 +914,6 @@ async function executeRemoveSchool(schoolId, newPrincipalRowId = null) {
 
         if (data.principalChanged && data.newPrincipalHash) {
             hash = data.newPrincipalHash;
-            localStorage.setItem('school_hash', hash);
-            window.history.replaceState(null, '', `?i=${encodeURIComponent(hash)}`);
             expandedLinkIds.clear();
             schoolHealthState.clear();
             await loadConfig();
@@ -1057,13 +1102,12 @@ async function validateSchool() {
         loginValidateBtn.querySelector('span').textContent = '🚪 Acessar';
         
         if (data.success) {
-            localStorage.setItem('school_hash', data.hash);
             showCustomModal({
                 title: 'Sucesso',
                 message: `Escola Encontrada!<br>ID: ${escapeHtml(data.id_atendimento)}<br>Nome Fantasia: ${escapeHtml(data.nome_fantasia)}`,
                 icon: '🎉',
                 onConfirm: () => {
-                    window.location.search = '?i=' + data.hash;
+                    setupPageFlow();
                 }
             });
         } else {
@@ -1132,6 +1176,10 @@ async function saveConfig() {
             },
             body: JSON.stringify(configData)
         });
+        if (handleAuthFailure(response)) {
+            setButtonsState(false, '💾 Salvar Configurações');
+            return;
+        }
         
         const data = await response.json();
         setButtonsState(false, '💾 Salvar Configurações');
@@ -1315,7 +1363,8 @@ const waActivateBtn = document.getElementById('waActivateBtn');
 async function checkWhatsAppStatus() {
     if (!hash) return;
     try {
-        const response = await fetch(`/api/whatsapp/status?i=${hash}`);
+        const response = await fetch(`/api/whatsapp/status?i=${encodeURIComponent(hash)}`);
+        if (handleAuthFailure(response)) return;
         const data = await response.json();
         
         if (data.status === 'INITIALIZING') {
@@ -1413,7 +1462,8 @@ if (waActivateBtn) {
                 if (waActivateBtn) waActivateBtn.style.display = 'none';
                 
                 try {
-                    const response = await fetch(`/api/whatsapp/status?i=${hash}&init=true`);
+                    const response = await fetch(`/api/whatsapp/status?i=${encodeURIComponent(hash)}&init=true`);
+                    if (handleAuthFailure(response)) return;
                     await response.json();
                     checkWhatsAppStatus();
                 } catch (err) {
@@ -1443,6 +1493,10 @@ if (waDisconnectBtn) {
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ hash })
                     });
+                    if (handleAuthFailure(response)) {
+                        waDisconnectBtn.disabled = false;
+                        return;
+                    }
                     await response.json();
                     waDisconnectBtn.disabled = false;
                     checkWhatsAppStatus();

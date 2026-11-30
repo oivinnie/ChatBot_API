@@ -98,8 +98,14 @@ function parseMarkdown(text) {
     // Monospaçado / Código: `texto`
     html = html.replace(/`(.*?)`/g, '<code>$1</code>');
     
-    // Links: [texto](url)
-    html = html.replace(/\[(.*?)\]\((.*?)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    // Links: [texto](url) (bloqueia esquemas inseguros como javascript:)
+    html = html.replace(/\[(.*?)\]\((.*?)\)/g, (match, label, url) => {
+        const cleanUrl = String(url || '').trim();
+        if (!/^https?:\/\/|^\//i.test(cleanUrl)) {
+            return label;
+        }
+        return `<a href="${cleanUrl}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+    });
     
     // Quebras de linha
     html = html.replace(/\n/g, '<br>');

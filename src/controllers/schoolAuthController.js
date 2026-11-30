@@ -6,6 +6,7 @@
 const crypto = require('crypto');
 const schoolModel = require('../models/schoolModel');
 const whatsappService = require('../services/whatsappService');
+const adminAuthService = require('../services/adminAuthService');
 
 function stripMask(value) {
     return String(value || '').replace(/\D/g, '');
@@ -152,6 +153,12 @@ async function validateSchool(req, res) {
         await schoolModel.getSchoolConfig(hash);
         whatsappService.ensureDisconnectedStatus(hash);
 
+        const sessionToken = adminAuthService.createSessionToken({
+            id_atendimento: schoolDetails.id_atendimento,
+            hash
+        });
+        adminAuthService.setAdminSessionCookie(res, sessionToken, req);
+
         return res.json({
             success: true,
             id_atendimento: schoolDetails.id_atendimento,
@@ -182,8 +189,27 @@ async function validateSchool(req, res) {
     }
 }
 
+function getSessionStatus(req, res) {
+    const token = adminAuthService.extractSessionToken(req);
+    const session = adminAuthService.verifySessionToken(token);
+    if (!session) {
+        return res.json({ authenticated: false });
+    }
+    return res.json({
+        authenticated: true,
+        id_atendimento: session.sid
+    });
+}
+
+function logoutSchool(req, res) {
+    adminAuthService.clearAdminSessionCookie(res, req);
+    return res.json({ success: true });
+}
+
 module.exports = {
     validateSchool,
+    getSessionStatus,
+    logoutSchool,
     validateSchoolCentral,
     stripMask
 };

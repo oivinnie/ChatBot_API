@@ -6,7 +6,7 @@
 const whatsappService = require('../services/whatsappService');
 
 async function getStatus(req, res) {
-    const hash = req.query.i || req.query.hash;
+    const hash = (req.adminSession && req.adminSession.hash) || req.query.i || req.query.hash;
     if (!hash) {
         return res.status(400).json({ error: 'O hash da escola é obrigatório.' });
     }
@@ -17,7 +17,7 @@ async function getStatus(req, res) {
 }
 
 async function disconnect(req, res) {
-    const { hash } = req.body || {};
+    const hash = (req.adminSession && req.adminSession.hash) || (req.body && req.body.hash);
     if (!hash) {
         return res.status(400).json({ error: 'O código da escola é obrigatório. Entre novamente pelo painel admin.' });
     }

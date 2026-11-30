@@ -6,6 +6,28 @@
 const schoolModel = require('../models/schoolModel');
 const sessionModel = require('../models/sessionModel');
 const dksoftApiService = require('../services/dksoftApiService');
+const adminAuthService = require('../services/adminAuthService');
+
+function sanitizeManagedSchool(s) {
+    return {
+        id: s.id,
+        franquia_id: s.franquia_id || null,
+        escola_principal_id: s.escola_principal_id,
+        id_atendimento_vinculado: s.id_atendimento_vinculado || null,
+        codigo_empresa: s.codigo_empresa || null,
+        cnpj: s.cnpj || '',
+        nome_fantasia: s.nome_fantasia || '',
+        masked_token: schoolModel.maskToken(s.api_token),
+        has_token: Boolean(s.api_token && String(s.api_token).trim()),
+        portal_aluno_link: s.portal_aluno_link || '',
+        cadastro_interessados_link: s.cadastro_interessados_link || '',
+        atendimento_numero: s.atendimento_numero || ''
+    };
+}
+
+function sanitizeManagedSchoolsList(list) {
+    return Array.isArray(list) ? list.map(sanitizeManagedSchool) : [];
+}
 
 async function resolveSchoolIdFromEmpresa(empresa, mainConfig) {
     if (!empresa) return null;
@@ -43,10 +65,10 @@ async function resolveSchoolIdFromEmpresa(empresa, mainConfig) {
 }
 
 async function getConfig(req, res) {
-    const hash = req.query.i || req.query.hash;
+    const hash = (req.adminSession && req.adminSession.hash) || req.query.i || req.query.hash;
     try {
         if (hash) {
-            const school = await schoolModel.getSchoolConfig(hash);
+            const school = await schoolModel.getSchoolConfig(hash, { allowNumericId: false });
             if (!school) {
                 return res.status(404).json({ error: 'SCHOOL_NOT_FOUND', message: 'Escola não encontrada.' });
             }
@@ -97,8 +119,9 @@ async function getConfig(req, res) {
                 is_franchise: !!school.is_franchise,
                 nome_franquia: school.nome_franquia || '',
                 suggested_nome_franquia: school.suggested_nome_franquia || '',
-                schools: Array.isArray(school.schools) ? school.schools : [],
-                api_token: (school.api_token || '').toString().trim(),
+                schools: sanitizeManagedSchoolsList(school.schools),
+                masked_token: schoolModel.maskToken(school.api_token),
+                has_token: Boolean(school.api_token && String(school.api_token).trim()),
                 portal_aluno_link: school.portal_aluno_link,
                 cadastro_interessados_link: school.cadastro_interessados_link,
                 validador_certificado_link: school.validador_certificado_link,
@@ -143,7 +166,7 @@ async function getConfig(req, res) {
 }
 
 async function addSchool(req, res) {
-    const hashParam = req.body.i || req.body.hash;
+    const hashParam = (req.adminSession && req.adminSession.hash) || req.body.i || req.body.hash;
     const { api_token, cadastro_interessados_link, atendimento_numero } = req.body;
 
     if (!hashParam) {
@@ -209,7 +232,7 @@ async function addSchool(req, res) {
             is_franchise: !!updatedConfig.is_franchise,
             nome_franquia: updatedConfig.nome_franquia || '',
             suggested_nome_franquia: updatedConfig.suggested_nome_franquia || '',
-            schools: updatedConfig.schools || []
+            schools: sanitizeManagedSchoolsList(updatedConfig.schools)
         });
     } catch (err) {
         console.error('Erro ao validar/adicionar escola:', err);
@@ -221,7 +244,7 @@ async function addSchool(req, res) {
 }
 
 async function checkSchoolsHealth(req, res) {
-    const hashParam = req.query.i || req.query.hash;
+    const hashParam = (req.adminSession && req.adminSession.hash) || req.query.i || req.query.hash;
     if (!hashParam) {
         return res.status(400).json({ success: false, error: 'O código da escola é obrigatório.' });
     }
@@ -276,7 +299,7 @@ async function checkSchoolsHealth(req, res) {
 }
 
 async function testSchoolToken(req, res) {
-    const hashParam = (req.body && (req.body.i || req.body.hash)) || req.query.i || req.query.hash;
+    const hashParam = (req.adminSession && req.adminSession.hash) || (req.body && (req.body.i || req.body.hash)) || req.query.i || req.query.hash;
     const { schoolId } = req.params;
 
     if (!hashParam) {
@@ -313,7 +336,7 @@ async function testSchoolToken(req, res) {
 }
 
 async function removeSchool(req, res) {
-    const hashParam = req.query.i || req.query.hash || (req.body && (req.body.i || req.body.hash));
+    const hashParam = (req.adminSession && req.adminSession.hash) || req.query.i || req.query.hash || (req.body && (req.body.i || req.body.hash));
     const newPrincipalRowId = req.query.newPrincipalRowId || (req.body && req.body.newPrincipalRowId) || null;
     const { schoolId } = req.params;
 
@@ -328,6 +351,14 @@ async function removeSchool(req, res) {
         await sessionModel.clearOptionsCache(prevConfig, hashParam);
         await sessionModel.clearOptionsCache(updatedConfig);
 
+        if (result.principalChanged && result.newPrincipalId && result.newPrincipalHash) {
+            const nextToken = adminAuthService.createSessionToken({
+                id_atendimento: result.newPrincipalId,
+                hash: result.newPrincipalHash
+            });
+            adminAuthService.setAdminSessionCookie(res, nextToken, req);
+        }
+
         return res.json({
             success: true,
             message: result.principalChanged
@@ -339,7 +370,7 @@ async function removeSchool(req, res) {
             is_franchise: !!updatedConfig.is_franchise,
             nome_franquia: updatedConfig.nome_franquia || '',
             suggested_nome_franquia: updatedConfig.suggested_nome_franquia || '',
-            schools: updatedConfig.schools || []
+            schools: sanitizeManagedSchoolsList(updatedConfig.schools)
         });
     } catch (err) {
         console.error('Erro ao remover escola:', err);
@@ -348,7 +379,7 @@ async function removeSchool(req, res) {
 }
 
 async function saveConfig(req, res) {
-    const hashParam = req.body.i || req.body.hash;
+    const hashParam = (req.adminSession && req.adminSession.hash) || req.body.i || req.body.hash;
     const {
         api_token,
         nome_franquia,
@@ -402,6 +433,12 @@ async function saveConfig(req, res) {
 
         if (api_token !== undefined) {
             const cleanBodyToken = (api_token || '').toString().trim();
+            if (cleanBodyToken && await schoolModel.isTokenUsedElsewhere(cleanBodyToken, config.id_atendimento, config.franquia_id || null)) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Token já utilizado, solicite outro ao suporte'
+                });
+            }
             if (cleanBodyToken && typeof dksoftApiService.validateTokenPermissions === 'function') {
                 const permCheck = await dksoftApiService.validateTokenPermissions(cleanBodyToken, { timeout: 10000 });
                 if (!permCheck.valid) {
@@ -436,7 +473,7 @@ async function saveConfig(req, res) {
             is_franchise: !!(freshConfig && freshConfig.is_franchise),
             nome_franquia: (freshConfig && freshConfig.nome_franquia) || '',
             suggested_nome_franquia: (freshConfig && freshConfig.suggested_nome_franquia) || '',
-            schools: (freshConfig && freshConfig.schools) || []
+            schools: sanitizeManagedSchoolsList(freshConfig && freshConfig.schools)
         });
     } catch (err) {
         console.error('Erro ao salvar configuração:', err);

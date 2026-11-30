@@ -1045,7 +1045,7 @@ async function processIncomingMessage(sessionId, message, hash, { isWhatsApp = f
         }
 
         try {
-            const school = await schoolModel.getSchoolConfig(effectiveHash);
+            const school = await schoolModel.getSchoolConfig(effectiveHash, { allowNumericId: isWhatsApp });
             const configured = await isChatbotConfigured(school);
             if (!school || !configured) {
                 return {

@@ -310,7 +310,7 @@ function getDemoSchoolConfig() {
     };
 }
 
-async function getSchoolConfig(idOrHash) {
+async function getSchoolConfig(idOrHash, { allowNumericId = true } = {}) {
     if (!idOrHash) return null;
     let strKey = String(idOrHash).trim();
 
@@ -318,12 +318,16 @@ async function getSchoolConfig(idOrHash) {
         return getDemoSchoolConfig();
     }
 
+    if (!allowNumericId && /^\d+$/.test(strKey)) {
+        return null;
+    }
+
     const decryptedId = decryptId_portal_aluno(strKey);
     if (decryptedId) {
         strKey = decryptedId;
     }
 
-    if (strKey === 'teste0' || strKey === '0') {
+    if (strKey === 'teste0' || (allowNumericId && strKey === '0')) {
         return {
             id_atendimento: 0,
             hash: 'teste0',
@@ -732,6 +736,10 @@ async function addManagedSchool(idOrHash, schoolData) {
         const schoolIdentifier = dup.codigo_empresa || dup.id_atendimento_vinculado || incomingCode || dup.nome_fantasia || '';
         const maskedToken = maskToken(dup.api_token || cleanToken);
         throw new Error(`A escola ${schoolIdentifier} já foi adicionada com o token ${maskedToken}`);
+    }
+
+    if (await isTokenUsedElsewhere(cleanToken, principalId, franqId)) {
+        throw new Error('Token já utilizado, solicite outro ao suporte');
     }
 
     const linkedId = schoolData.id_atendimento_vinculado ? parseInt(schoolData.id_atendimento_vinculado, 10) : null;
@@ -1218,6 +1226,47 @@ async function findLocalSchoolByCnpj(cleanCnpj) {
     return rows[0] || null;
 }
 
+async function isTokenUsedElsewhere(cleanToken, principalId, franqId = null) {
+    if (!cleanToken) return false;
+    const pool = getCentralPool();
+
+    const [feRows] = franqId
+        ? await pool.execute(
+            `SELECT id FROM franquia_escolas
+             WHERE api_token = ?
+               AND escola_principal_id != ?
+               AND (franquia_id IS NULL OR franquia_id != ?)
+             LIMIT 1`,
+            [cleanToken, principalId, franqId]
+        )
+        : await pool.execute(
+            `SELECT id FROM franquia_escolas
+             WHERE api_token = ?
+               AND escola_principal_id != ?
+             LIMIT 1`,
+            [cleanToken, principalId]
+        );
+    if (feRows.length > 0) return true;
+
+    const [ecRows] = franqId
+        ? await pool.execute(
+            `SELECT id_atendimento FROM escola_configs
+             WHERE api_token = ?
+               AND id_atendimento != ?
+               AND (franquia_id IS NULL OR franquia_id != ?)
+             LIMIT 1`,
+            [cleanToken, principalId, franqId]
+        )
+        : await pool.execute(
+            `SELECT id_atendimento FROM escola_configs
+             WHERE api_token = ?
+               AND id_atendimento != ?
+             LIMIT 1`,
+            [cleanToken, principalId]
+        );
+    return ecRows.length > 0;
+}
+
 async function findCentralClientsById(idAtendimento) {
     const dkPool = getDksoftPool();
     const [rows] = await dkPool.execute(
@@ -1236,6 +1285,7 @@ module.exports = {
     ensureSchemaReady,
     buildDefaultCadastroLink,
     buildDefaultPortalAlunoLink,
+    maskToken,
     suggestFranchiseName,
     getManagedSchools,
     addManagedSchool,
@@ -1252,5 +1302,6 @@ module.exports = {
     getFranchiseSchools,
     findLocalSchoolById,
     findLocalSchoolByCnpj,
+    isTokenUsedElsewhere,
     findCentralClientsById
 };
