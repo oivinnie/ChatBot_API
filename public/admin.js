@@ -88,6 +88,7 @@ const unsavedChangesBadge = document.getElementById('unsavedChangesBadge');
 
 // DOM Elements - Add School Modal
 const addSchoolModal = document.getElementById('addSchoolModal');
+const addSchoolModalDescription = document.getElementById('addSchoolModalDescription');
 const addSchoolForm = document.getElementById('addSchoolForm');
 const newSchoolToken = document.getElementById('newSchoolToken');
 const newSchoolWhatsapp = document.getElementById('newSchoolWhatsapp');
@@ -455,7 +456,7 @@ function renderSchoolsListOnly() {
         schoolsListEl.innerHTML = `
             <div class="schools-empty-state">
                 Nenhuma escola adicionada ainda.<br>
-                Clique em <strong>+ Escola</strong> acima e cole o Token da API DKSOFT para começar.
+                Clique em <strong>+ Escola</strong> acima e cole primeiro o Token da API DKSOFT desta escola.
             </div>
         `;
         return;
@@ -701,6 +702,16 @@ async function loadConfig() {
 // Modal Adicionar Escola
 function openAddSchoolModal() {
     if (!addSchoolModal) return;
+    if (addSchoolModalDescription) {
+        if ((schoolsData || []).length === 0) {
+            const principalLabel = [primarySchoolInfo.id_atendimento, primarySchoolInfo.nome_fantasia].filter(Boolean).join(' - ');
+            addSchoolModalDescription.innerHTML = principalLabel
+                ? `Como ainda não há tokens cadastrados, o primeiro token deve ser o da própria escola logada (<strong>${escapeHtml(principalLabel)}</strong>).`
+                : 'Como ainda não há tokens cadastrados, o primeiro token deve ser o da própria escola logada no painel.';
+        } else {
+            addSchoolModalDescription.textContent = 'Cole o Token da API DKSOFT da escola. A conexão e as permissões necessárias serão validadas automaticamente ao adicionar.';
+        }
+    }
     if (newSchoolToken) newSchoolToken.value = '';
     if (newSchoolWhatsapp) newSchoolWhatsapp.value = '';
     if (newSchoolCadastroLink) newSchoolCadastroLink.value = '';

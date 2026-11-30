@@ -666,6 +666,10 @@ async function addManagedSchool(idOrHash, schoolData) {
 
     // Verifica se a escola ou o token já constam na lista de escolas gerenciadas
     const existingSchools = await getManagedSchools(principalId, mainConfig);
+    if (existingSchools.length === 0 && !isUnitForPrincipal(schoolData, mainConfig)) {
+        const principalLabel = [mainConfig.id_atendimento, mainConfig.nome_fantasia].filter(Boolean).join(' - ');
+        throw new Error(`O primeiro token adicionado deve ser o da escola logada no painel (${principalLabel}).`);
+    }
     let duplicateUnit = null;
 
     for (const existing of existingSchools) {
