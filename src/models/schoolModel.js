@@ -221,10 +221,8 @@ async function getManagedSchools(idAtendimento, fallbackConfig = null, options =
     }
 
     const franqId = cfg && cfg.franquia_id ? parseInt(cfg.franquia_id, 10) : null;
-    const query = franqId
-        ? 'SELECT * FROM franquia_escolas WHERE (franquia_id IS NOT NULL AND franquia_id = ?) OR escola_principal_id = ? ORDER BY id ASC'
-        : 'SELECT * FROM franquia_escolas WHERE escola_principal_id = ? ORDER BY id ASC';
-    const params = franqId ? [franqId, principalId] : [principalId];
+    const query = 'SELECT * FROM franquia_escolas WHERE escola_principal_id = ? ORDER BY id ASC';
+    const params = [principalId];
 
     let [rows] = await pool.execute(query, params);
 
@@ -417,25 +415,7 @@ async function getSchoolConfig(idOrHash, { allowNumericId = true } = {}) {
     }
 
     const managedSchools = await getManagedSchools(config.id_atendimento, config);
-    let legacySiblingsCount = 0;
-    if (config.franquia_id) {
-        try {
-            const [legacyRows] = await pool.execute(
-                'SELECT id_atendimento, nome_fantasia, api_token FROM escola_configs WHERE franquia_id = ? AND status = "ativo" AND id_atendimento != ?',
-                [config.franquia_id, config.id_atendimento]
-            );
-            const knownTokens = new Set(managedSchools.map(s => s.api_token).filter(Boolean));
-            const knownLinkedIds = new Set(managedSchools.map(s => s.id_atendimento_vinculado).filter(Boolean));
-            for (const sib of legacyRows) {
-                const sibToken = (sib.api_token || '').toString().trim();
-                if (!knownLinkedIds.has(sib.id_atendimento) && (!sibToken || !knownTokens.has(sibToken))) {
-                    legacySiblingsCount++;
-                }
-            }
-        } catch (sibErr) {}
-    }
-
-    const totalEffectiveSchools = managedSchools.length + legacySiblingsCount;
+    const totalEffectiveSchools = managedSchools.length;
     config.schools = managedSchools;
     config.suggested_nome_franquia = suggestFranchiseName(managedSchools, config.nome_fantasia);
 
@@ -554,8 +534,8 @@ async function syncFranchiseRecord(mainConfig, managedSchools, explicitFranchise
             const finalName = (desiredName || suggested).slice(0, 20);
             await pool.execute('UPDATE franquias SET nome = ? WHERE id = ?', [finalName, franchiseId]);
             await pool.execute(
-                'UPDATE franquia_escolas SET franquia_id = ? WHERE escola_principal_id = ? OR franquia_id = ?',
-                [franchiseId, principalId, franchiseId]
+                'UPDATE franquia_escolas SET franquia_id = ? WHERE escola_principal_id = ?',
+                [franchiseId, principalId]
             );
         } else {
             const finalName = (desiredName || suggested).slice(0, 20);
@@ -567,81 +547,16 @@ async function syncFranchiseRecord(mainConfig, managedSchools, explicitFranchise
             await pool.execute('UPDATE escola_configs SET franquia_id = ? WHERE id_atendimento = ?', [franchiseId, principalId]);
             await pool.execute('UPDATE franquia_escolas SET franquia_id = ? WHERE escola_principal_id = ?', [franchiseId, principalId]);
         }
-
-        for (const unit of managedSchools) {
-            const unitId = unit.id_atendimento_vinculado || unit.codigo_empresa;
-            if (!unitId || unitId === principalId) continue;
-            try {
-                const [existingUnitRows] = await pool.execute(
-                    'SELECT id_atendimento, franquia_id FROM escola_configs WHERE id_atendimento = ?',
-                    [unitId]
-                );
-                if (existingUnitRows.length > 0 && !existingUnitRows[0].franquia_id) {
-                    await pool.execute(`
-                        UPDATE escola_configs SET
-                            franquia_id = ?,
-                            validador_certificado_link = ?,
-                            theme = ?,
-                            emoji = ?,
-                            show_financeiro = ?,
-                            show_horarios = ?,
-                            show_boletim = ?,
-                            show_plataforma = ?,
-                            show_conteudo = ?,
-                            show_validador = ?,
-                            show_interessados = ?,
-                            show_todas_parcelas = ?,
-                            widget_position = ?,
-                            widget_text = ?,
-                            api_token = COALESCE(NULLIF(api_token, ''), ?),
-                            cadastro_interessados_link = COALESCE(NULLIF(cadastro_interessados_link, ''), ?),
-                            atendimento_numero = COALESCE(NULLIF(atendimento_numero, ''), ?)
-                        WHERE id_atendimento = ? AND franquia_id IS NULL
-                    `, [
-                        franchiseId,
-                        mainConfig.validador_certificado_link || DEFAULT_VALIDADOR_CERTIFICADO_LINK,
-                        mainConfig.theme || 'indigo',
-                        mainConfig.emoji || '🤖',
-                        mainConfig.show_financeiro !== false,
-                        mainConfig.show_horarios !== false,
-                        mainConfig.show_boletim !== false,
-                        mainConfig.show_plataforma !== false,
-                        mainConfig.show_conteudo !== false,
-                        mainConfig.show_validador !== false,
-                        mainConfig.show_interessados !== false,
-                        mainConfig.show_todas_parcelas !== false,
-                        mainConfig.widget_position || 'right',
-                        mainConfig.widget_text || 'Posso ajudar?',
-                        unit.api_token || null,
-                        unit.cadastro_interessados_link || '',
-                        unit.atendimento_numero || '',
-                        unitId
-                    ]);
-                }
-            } catch (linkErr) {
-                console.warn('[SchoolModel] Aviso ao vincular escola_configs à franquia:', linkErr.message);
-            }
-        }
     } else if (franchiseId) {
         const [fRows] = await pool.execute(
             'SELECT id, dia_vencimento, escola_principal_id FROM franquias WHERE id = ?',
             [franchiseId]
         );
-        const knownUnitIds = new Set(
-            managedSchools.map(m => m.id_atendimento_vinculado || m.codigo_empresa).filter(Boolean)
-        );
-        knownUnitIds.add(principalId);
-
-        const [allFranchiseEscolas] = await pool.execute(
-            'SELECT id_atendimento FROM escola_configs WHERE franquia_id = ?',
-            [franchiseId]
-        );
-        const unrepresentedOthers = allFranchiseEscolas.filter(e => !knownUnitIds.has(e.id_atendimento)).length;
         const franq = fRows[0];
 
-        if (franq && franq.escola_principal_id !== null && franq.dia_vencimento === null && unrepresentedOthers === 0) {
-            await pool.execute('UPDATE escola_configs SET franquia_id = NULL WHERE franquia_id = ?', [franq.id]);
-            await pool.execute('UPDATE franquia_escolas SET franquia_id = NULL WHERE franquia_id = ? OR escola_principal_id = ?', [franq.id, principalId]);
+        if (franq && franq.escola_principal_id === principalId && franq.dia_vencimento === null) {
+            await pool.execute('UPDATE escola_configs SET franquia_id = NULL WHERE id_atendimento = ? OR franquia_id = ?', [principalId, franq.id]);
+            await pool.execute('UPDATE franquia_escolas SET franquia_id = NULL WHERE escola_principal_id = ?', [principalId]);
             await pool.execute('DELETE FROM franquias WHERE id = ?', [franq.id]);
             franchiseId = null;
         }
@@ -697,39 +612,22 @@ async function addManagedSchool(idOrHash, schoolData) {
     }
 
     // Checagem direta de segurança no banco franquia_escolas
-    const [dupSqlRows] = franqId
-        ? await pool.execute(
-            `SELECT id, codigo_empresa, id_atendimento_vinculado, cnpj, nome_fantasia, api_token
-             FROM franquia_escolas
-             WHERE ((franquia_id IS NOT NULL AND franquia_id = ?) OR escola_principal_id = ?)
-               AND (
-                   api_token = ?
-                   ${incomingCode ? 'OR codigo_empresa = ? OR id_atendimento_vinculado = ?' : ''}
-                   ${incomingCnpj ? 'OR REPLACE(REPLACE(REPLACE(REPLACE(cnpj, ".", ""), "/", ""), "-", ""), " ", "") = ?' : ''}
-               )
-             LIMIT 1`,
-            [
-                franqId, principalId, cleanToken,
-                ...(incomingCode ? [incomingCode, incomingCode] : []),
-                ...(incomingCnpj ? [incomingCnpj] : [])
-            ]
-        )
-        : await pool.execute(
-            `SELECT id, codigo_empresa, id_atendimento_vinculado, cnpj, nome_fantasia, api_token
-             FROM franquia_escolas
-             WHERE escola_principal_id = ?
-               AND (
-                   api_token = ?
-                   ${incomingCode ? 'OR codigo_empresa = ? OR id_atendimento_vinculado = ?' : ''}
-                   ${incomingCnpj ? 'OR REPLACE(REPLACE(REPLACE(REPLACE(cnpj, ".", ""), "/", ""), "-", ""), " ", "") = ?' : ''}
-               )
-             LIMIT 1`,
-            [
-                principalId, cleanToken,
-                ...(incomingCode ? [incomingCode, incomingCode] : []),
-                ...(incomingCnpj ? [incomingCnpj] : [])
-            ]
-        );
+    const [dupSqlRows] = await pool.execute(
+        `SELECT id, codigo_empresa, id_atendimento_vinculado, cnpj, nome_fantasia, api_token
+         FROM franquia_escolas
+         WHERE escola_principal_id = ?
+           AND (
+               api_token = ?
+               ${incomingCode ? 'OR codigo_empresa = ? OR id_atendimento_vinculado = ?' : ''}
+               ${incomingCnpj ? 'OR REPLACE(REPLACE(REPLACE(REPLACE(cnpj, ".", ""), "/", ""), "-", ""), " ", "") = ?' : ''}
+           )
+         LIMIT 1`,
+        [
+            principalId, cleanToken,
+            ...(incomingCode ? [incomingCode, incomingCode] : []),
+            ...(incomingCnpj ? [incomingCnpj] : [])
+        ]
+    );
 
     if (dupSqlRows.length > 0) {
         const dup = dupSqlRows[0];
@@ -871,15 +769,10 @@ async function removeManagedSchool(idOrHash, schoolRowId, options = {}) {
         throw new Error('Identificador de escola inválido.');
     }
 
-    const [allScopeRows] = franqId
-        ? await pool.execute(
-            'SELECT * FROM franquia_escolas WHERE ((franquia_id IS NOT NULL AND franquia_id = ?) OR escola_principal_id = ?) ORDER BY id ASC',
-            [franqId, principalId]
-        )
-        : await pool.execute(
-            'SELECT * FROM franquia_escolas WHERE escola_principal_id = ? ORDER BY id ASC',
-            [principalId]
-        );
+    const [allScopeRows] = await pool.execute(
+        'SELECT * FROM franquia_escolas WHERE escola_principal_id = ? ORDER BY id ASC',
+        [principalId]
+    );
 
     const deletedRow = allScopeRows.find(r => r.id === rowId);
     if (!deletedRow) {
@@ -1019,15 +912,10 @@ async function updateManagedSchoolsAndFranchise(idOrHash, { nome_franquia, schoo
     if (Array.isArray(schools)) {
         for (const item of schools) {
             if (!item || !item.id) continue;
-            const [existingRows] = franqId
-                ? await pool.execute(
-                    'SELECT id, id_atendimento_vinculado, codigo_empresa FROM franquia_escolas WHERE id = ? AND ((franquia_id IS NOT NULL AND franquia_id = ?) OR escola_principal_id = ?)',
-                    [parseInt(item.id, 10), franqId, principalId]
-                )
-                : await pool.execute(
-                    'SELECT id, id_atendimento_vinculado, codigo_empresa FROM franquia_escolas WHERE id = ? AND escola_principal_id = ?',
-                    [parseInt(item.id, 10), principalId]
-                );
+            const [existingRows] = await pool.execute(
+                'SELECT id, id_atendimento_vinculado, codigo_empresa FROM franquia_escolas WHERE id = ? AND escola_principal_id = ?',
+                [parseInt(item.id, 10), principalId]
+            );
             if (existingRows.length === 0) continue;
             const existing = existingRows[0];
             const defaultLink = buildDefaultCadastroLink(existing.id_atendimento_vinculado || existing.codigo_empresa || principalId);
@@ -1068,7 +956,7 @@ async function updateManagedSchoolsAndFranchise(idOrHash, { nome_franquia, schoo
                 show_todas_parcelas = ?,
                 widget_position = ?,
                 widget_text = ?
-            WHERE franquia_id = ?
+            WHERE id_atendimento = ?
         `, [
             (sharedConfig.validador_certificado_link && sharedConfig.validador_certificado_link.trim()) ? sharedConfig.validador_certificado_link.trim() : DEFAULT_VALIDADOR_CERTIFICADO_LINK,
             sharedConfig.theme || 'indigo',
@@ -1080,7 +968,7 @@ async function updateManagedSchoolsAndFranchise(idOrHash, { nome_franquia, schoo
             sharedConfig.show_todas_parcelas !== false,
             sharedConfig.widget_position || 'right',
             sharedConfig.widget_text || 'Posso ajudar?',
-            activeFranchiseId
+            principalId
         ]);
     }
 
@@ -1159,7 +1047,7 @@ async function getFranchiseSchools(currentHash) {
     }
 
     const managed = await getManagedSchools(mainConfig.id_atendimento, mainConfig);
-    const result = managed.map(m => ({
+    return managed.map(m => ({
         id: m.id,
         schoolKey: `fe_${m.id}`,
         hash: mainConfig.hash,
@@ -1170,42 +1058,6 @@ async function getFranchiseSchools(currentHash) {
         cadastro_interessados_link: m.cadastro_interessados_link || mainConfig.cadastro_interessados_link,
         atendimento_numero: m.atendimento_numero || ''
     }));
-
-    if (mainConfig.franquia_id) {
-        const pool = getCentralPool();
-        const [rows] = await pool.execute(
-            `SELECT ec.id_atendimento, ec.hash, ec.nome_fantasia, ec.cadastro_interessados_link, ec.atendimento_numero, ec.api_token
-             FROM escola_configs ec
-             WHERE ec.franquia_id = ? AND ec.status = 'ativo'`,
-            [mainConfig.franquia_id]
-        );
-
-        const knownTokens = new Set(result.map(r => r.api_token).filter(Boolean));
-        const knownLinkedIds = new Set(result.map(r => r.id_atendimento_vinculado).filter(Boolean));
-        knownLinkedIds.add(mainConfig.id_atendimento);
-
-        for (const school of rows) {
-            const sibToken = (school.api_token || '').toString().trim();
-            if (knownLinkedIds.has(school.id_atendimento) || (sibToken && knownTokens.has(sibToken))) {
-                continue;
-            }
-
-            const sibDefaultCrm = buildDefaultCadastroLink(school.id_atendimento);
-            result.push({
-                id: null,
-                schoolKey: `ec_${school.hash}`,
-                hash: school.hash,
-                id_atendimento_vinculado: school.id_atendimento,
-                nome_fantasia: school.nome_fantasia,
-                api_token: sibToken,
-                portal_aluno_link: buildDefaultPortalAlunoLink(school.id_atendimento),
-                cadastro_interessados_link: (school.cadastro_interessados_link || '').toString().trim() || sibDefaultCrm,
-                atendimento_numero: (school.atendimento_numero || '').toString().trim()
-            });
-        }
-    }
-
-    return result;
 }
 
 async function findLocalSchoolById(idAtendimento) {
@@ -1226,44 +1078,26 @@ async function findLocalSchoolByCnpj(cleanCnpj) {
     return rows[0] || null;
 }
 
-async function isTokenUsedElsewhere(cleanToken, principalId, franqId = null) {
+async function isTokenUsedElsewhere(cleanToken, principalId) {
     if (!cleanToken) return false;
     const pool = getCentralPool();
 
-    const [feRows] = franqId
-        ? await pool.execute(
-            `SELECT id FROM franquia_escolas
-             WHERE api_token = ?
-               AND escola_principal_id != ?
-               AND (franquia_id IS NULL OR franquia_id != ?)
-             LIMIT 1`,
-            [cleanToken, principalId, franqId]
-        )
-        : await pool.execute(
-            `SELECT id FROM franquia_escolas
-             WHERE api_token = ?
-               AND escola_principal_id != ?
-             LIMIT 1`,
-            [cleanToken, principalId]
-        );
+    const [feRows] = await pool.execute(
+        `SELECT id FROM franquia_escolas
+         WHERE api_token = ?
+           AND escola_principal_id != ?
+         LIMIT 1`,
+        [cleanToken, principalId]
+    );
     if (feRows.length > 0) return true;
 
-    const [ecRows] = franqId
-        ? await pool.execute(
-            `SELECT id_atendimento FROM escola_configs
-             WHERE api_token = ?
-               AND id_atendimento != ?
-               AND (franquia_id IS NULL OR franquia_id != ?)
-             LIMIT 1`,
-            [cleanToken, principalId, franqId]
-        )
-        : await pool.execute(
-            `SELECT id_atendimento FROM escola_configs
-             WHERE api_token = ?
-               AND id_atendimento != ?
-             LIMIT 1`,
-            [cleanToken, principalId]
-        );
+    const [ecRows] = await pool.execute(
+        `SELECT id_atendimento FROM escola_configs
+         WHERE api_token = ?
+           AND id_atendimento != ?
+         LIMIT 1`,
+        [cleanToken, principalId]
+    );
     return ecRows.length > 0;
 }
 

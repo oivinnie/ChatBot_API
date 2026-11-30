@@ -88,67 +88,36 @@ async function validateSchool(req, res) {
             existingConfig = await schoolModel.getSchoolConfig(hash);
         }
 
-        const franchiseCtx = await schoolModel.findFranchiseContextForSchool(schoolDetails.id_cliente);
-        const shouldInheritFranchise = Boolean(franchiseCtx && (!existingConfig || !existingConfig.franquia_id));
-        const tpl = (shouldInheritFranchise && franchiseCtx.templateConfig) ? franchiseCtx.templateConfig : null;
-        const matchedUnit = (shouldInheritFranchise && franchiseCtx.matchedUnit) ? franchiseCtx.matchedUnit : null;
-
         const configData = existingConfig ? {
             ...existingConfig,
             id_atendimento: schoolDetails.id_cliente,
             hash: hash,
             cnpj: existingConfig.cnpj || schoolDetails.cnpj || cleanInputDoc,
-            nome_fantasia: schoolDetails.nome_fantasia,
-            ...(tpl ? {
-                validador_certificado_link: tpl.validador_certificado_link || existingConfig.validador_certificado_link || schoolModel.DEFAULT_VALIDADOR_CERTIFICADO_LINK,
-                theme: tpl.theme || existingConfig.theme || 'indigo',
-                emoji: tpl.emoji || existingConfig.emoji || '🤖',
-                show_financeiro: tpl.show_financeiro !== 0 && tpl.show_financeiro !== false,
-                show_horarios: tpl.show_horarios !== 0 && tpl.show_horarios !== false,
-                show_boletim: tpl.show_boletim !== 0 && tpl.show_boletim !== false,
-                show_plataforma: tpl.show_plataforma !== 0 && tpl.show_plataforma !== false,
-                show_conteudo: tpl.show_conteudo !== 0 && tpl.show_conteudo !== false,
-                show_validador: tpl.show_validador !== 0 && tpl.show_validador !== false,
-                show_interessados: tpl.show_interessados !== 0 && tpl.show_interessados !== false,
-                show_todas_parcelas: tpl.show_todas_parcelas !== 0 && tpl.show_todas_parcelas !== false,
-                widget_position: tpl.widget_position || existingConfig.widget_position || 'right',
-                widget_text: tpl.widget_text || existingConfig.widget_text || 'Posso ajudar?'
-            } : {}),
-            ...(matchedUnit ? {
-                api_token: existingConfig.api_token || matchedUnit.api_token || '',
-                cadastro_interessados_link: existingConfig.cadastro_interessados_link || matchedUnit.cadastro_interessados_link || '',
-                atendimento_numero: existingConfig.atendimento_numero || matchedUnit.atendimento_numero || ''
-            } : {})
+            nome_fantasia: schoolDetails.nome_fantasia
         } : {
             id_atendimento: schoolDetails.id_cliente,
             hash: hash,
             cnpj: schoolDetails.cnpj || cleanInputDoc,
             nome_fantasia: schoolDetails.nome_fantasia,
             portal_aluno_link: schoolModel.buildDefaultPortalAlunoLink(schoolDetails.id_cliente),
-            validador_certificado_link: (tpl && tpl.validador_certificado_link && tpl.validador_certificado_link.trim()) ? tpl.validador_certificado_link.trim() : schoolModel.DEFAULT_VALIDADOR_CERTIFICADO_LINK,
-            theme: tpl ? (tpl.theme || 'indigo') : 'indigo',
-            emoji: tpl ? (tpl.emoji || '🤖') : '🤖',
-            show_financeiro: tpl ? (tpl.show_financeiro !== 0 && tpl.show_financeiro !== false) : true,
-            show_horarios: tpl ? (tpl.show_horarios !== 0 && tpl.show_horarios !== false) : true,
-            show_boletim: tpl ? (tpl.show_boletim !== 0 && tpl.show_boletim !== false) : true,
-            show_plataforma: tpl ? (tpl.show_plataforma !== 0 && tpl.show_plataforma !== false) : true,
-            show_conteudo: tpl ? (tpl.show_conteudo !== 0 && tpl.show_conteudo !== false) : true,
-            show_validador: tpl ? (tpl.show_validador !== 0 && tpl.show_validador !== false) : true,
-            show_interessados: tpl ? (tpl.show_interessados !== 0 && tpl.show_interessados !== false) : true,
-            show_todas_parcelas: tpl ? (tpl.show_todas_parcelas !== 0 && tpl.show_todas_parcelas !== false) : true,
-            widget_position: tpl ? (tpl.widget_position || 'right') : 'right',
-            widget_text: tpl ? (tpl.widget_text || 'Posso ajudar?') : 'Posso ajudar?',
-            api_token: matchedUnit ? (matchedUnit.api_token || '') : undefined,
-            cadastro_interessados_link: matchedUnit ? (matchedUnit.cadastro_interessados_link || '') : '',
-            atendimento_numero: matchedUnit ? (matchedUnit.atendimento_numero || '') : ''
+            validador_certificado_link: schoolModel.DEFAULT_VALIDADOR_CERTIFICADO_LINK,
+            theme: 'indigo',
+            emoji: '🤖',
+            show_financeiro: true,
+            show_horarios: true,
+            show_boletim: true,
+            show_plataforma: true,
+            show_conteudo: true,
+            show_validador: true,
+            show_interessados: true,
+            show_todas_parcelas: true,
+            widget_position: 'right',
+            widget_text: 'Posso ajudar?',
+            cadastro_interessados_link: '',
+            atendimento_numero: ''
         };
 
         await schoolModel.saveSchoolConfig(configData);
-
-        if (shouldInheritFranchise && franchiseCtx.franquia_id) {
-            await schoolModel.assignFranchiseIfUnset(schoolDetails.id_cliente, franchiseCtx.franquia_id);
-            await schoolModel.invalidateFranchiseCaches(franchiseCtx.franquia_id, [schoolDetails.id_cliente, hash]);
-        }
 
         await schoolModel.getSchoolConfig(hash);
         whatsappService.ensureDisconnectedStatus(hash);
