@@ -1682,3 +1682,31 @@ body.demo-mode.demo-chat-collapsed:not(.iframe-mode) .demo-widget-bubble {
         right: 20px;
     }
 }
+
+.admin-help-btn-wrap {
+    display: flex;
+    justify-content: flex-start;
+    padding-top: 2px;
+}
+
+.admin-help-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: #2563eb;
+    color: #ffffff;
+    font-size: 17px;
+    font-weight: 700;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
+    transition: transform 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.admin-help-btn:hover {
+    background: #1d4ed8;
+    transform: translateY(-1px) scale(1.05);
+    box-shadow: 0 6px 16px rgba(37, 99, 235, 0.36);
+}
