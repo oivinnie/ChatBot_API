@@ -7,6 +7,7 @@ const schoolModel = require('../models/schoolModel');
 const sessionModel = require('../models/sessionModel');
 const dksoftApiService = require('../services/dksoftApiService');
 const adminAuthService = require('../services/adminAuthService');
+const { getClientLicenseError } = require('./schoolAuthController');
 
 function sanitizeManagedSchool(s) {
     return {
@@ -77,32 +78,12 @@ async function getConfig(req, res) {
                 try {
                     const clients = await schoolModel.findCentralClientsById(school.id_atendimento);
                     if (clients && clients.length > 0) {
-                        const client = clients[0];
-                        const situacao = (client.situacao || '').toString().trim().toUpperCase();
-                        const dkonline = (client.dkonline || '').toString().trim().toUpperCase();
-                        const dkapp = (client.dkapp || '').toString().trim().toUpperCase();
-
-                        if (situacao !== 'A') {
+                        const licenseError = getClientLicenseError(clients[0]);
+                        if (licenseError) {
                             return res.status(403).json({
                                 success: false,
                                 error: 'ACCESS_DENIED',
-                                message: 'Licença inativa, não foi possível entrar. Entre em contato com o suporte. (Código CB001)'
-                            });
-                        }
-
-                        if (dkonline !== 'S') {
-                            return res.status(403).json({
-                                success: false,
-                                error: 'ACCESS_DENIED',
-                                message: 'Licença local, não foi possível entrar. Entre em contato com o suporte. (Código CB002)'
-                            });
-                        }
-
-                        if (dkapp !== 'S') {
-                            return res.status(403).json({
-                                success: false,
-                                error: 'ACCESS_DENIED',
-                                message: 'DKEscolar Premium inativo, não foi possível entrar. Entre em contato com o suporte. (Código CB003)'
+                                message: licenseError
                             });
                         }
                     }

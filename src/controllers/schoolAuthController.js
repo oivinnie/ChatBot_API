@@ -8,8 +8,37 @@ const schoolModel = require('../models/schoolModel');
 const whatsappService = require('../services/whatsappService');
 const adminAuthService = require('../services/adminAuthService');
 
+const SCHOOL_ACCESS_ERRORS = {
+    NOT_FOUND: 'ID da escola não localizado.',
+    INVALID_DOC: 'CPF/CNPJ incorreto. Preencha como está no menu "Configurações -> Dados da Empresa" do DKSoft. \n\nSe tiver dúvidas, entre em contato com o suporte.',
+    CB001: 'Licença inativa, não foi possível entrar. Entre em contato com o suporte. (Código CB001)',
+    CB002: 'Licença local, não foi possível entrar. Entre em contato com o suporte. (Código CB002)',
+    CB003: 'DKEscolar Premium inativo, não foi possível entrar. Entre em contato com o suporte. (Código CB003)'
+};
+
 function stripMask(value) {
     return String(value || '').replace(/\D/g, '');
+}
+
+function getClientLicenseError(client) {
+    if (!client) return null;
+
+    const situacao = (client.situacao || '').toString().trim().toUpperCase();
+    if (situacao !== 'A') {
+        return SCHOOL_ACCESS_ERRORS.CB001;
+    }
+
+    const dkonline = (client.dkonline || '').toString().trim().toUpperCase();
+    if (dkonline !== 'S') {
+        return SCHOOL_ACCESS_ERRORS.CB002;
+    }
+
+    const dkapp = (client.dkapp || '').toString().trim().toUpperCase();
+    if (dkapp !== 'S') {
+        return SCHOOL_ACCESS_ERRORS.CB003;
+    }
+
+    return null;
 }
 
 async function validateSchoolCentral(id_atendimento, docInput) {
@@ -17,31 +46,25 @@ async function validateSchoolCentral(id_atendimento, docInput) {
     const rows = await schoolModel.findCentralClientsById(id_atendimento);
 
     if (rows.length === 0) {
-        throw new Error('ID da escola não localizado.');
+        throw new Error(SCHOOL_ACCESS_ERRORS.NOT_FOUND);
     }
 
     const client = rows[0];
+    const licenseError = getClientLicenseError(client);
+    if (licenseError) {
+        throw new Error(licenseError);
+    }
+
     const situacao = (client.situacao || '').toString().trim().toUpperCase();
-    if (situacao !== 'A') {
-        throw new Error('Não foi possível entrar. Entre em contato com o suporte. (Código CB001)');
-    }
-
     const dkonline = (client.dkonline || '').toString().trim().toUpperCase();
-    if (dkonline !== 'S') {
-        throw new Error('Não foi possível entrar. Entre em contato com o suporte. (Código CB002)');
-    }
-
     const dkapp = (client.dkapp || '').toString().trim().toUpperCase();
-    if (dkapp !== 'S') {
-        throw new Error('Não foi possível entrar. Entre em contato com o suporte. (Código CB003)');
-    }
 
     const matchedClient = cleanInputDoc
         ? rows.find(r => stripMask(r.cnpj) === cleanInputDoc)
         : null;
 
     if (!matchedClient) {
-        throw new Error('CPF/CNPJ incorreto. Preencha como está no menu "Configurações -> Dados da Empresa" do DKSoft. \n\nSe tiver dúvidas, entre em contato com o suporte.');
+        throw new Error(SCHOOL_ACCESS_ERRORS.INVALID_DOC);
     }
 
     return {
@@ -137,13 +160,7 @@ async function validateSchool(req, res) {
     } catch (err) {
         console.error('Erro na validação da escola:', err);
 
-        const customMessages = [
-            'ID da escola não localizado.',
-            'CPF/CNPJ incorreto. Preencha como está no menu "Configurações -> Dados da Empresa" do DKSoft. \n\nSe tiver dúvidas, entre em contato com o suporte.',
-            'Não foi possível entrar. Entre em contato com o suporte. (Código CB001)',
-            'Não foi possível entrar. Entre em contato com o suporte. (Código CB002)',
-            'Não foi possível entrar. Entre em contato com o suporte. (Código CB003)'
-        ];
+        const customMessages = Object.values(SCHOOL_ACCESS_ERRORS);
         const isCustom = err && err.message && (
             customMessages.includes(err.message) ||
             err.message.includes('CB001') ||
@@ -176,6 +193,8 @@ function logoutSchool(req, res) {
 }
 
 module.exports = {
+    SCHOOL_ACCESS_ERRORS,
+    getClientLicenseError,
     validateSchool,
     getSessionStatus,
     logoutSchool,

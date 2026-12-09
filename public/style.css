@@ -1828,9 +1828,104 @@ body.demo-mode.demo-chat-collapsed:not(.iframe-mode) .demo-widget-bubble {
     box-shadow: 0 6px 16px rgba(37, 99, 235, 0.36);
 }
 
-/* Pareamento por código no celular (exibido apenas em telas menores <= 768px) */
-.wa-mobile-pair-only {
-    display: none !important;
+/* Pareamento discreto por número de telefone abaixo do QR Code (desktop e mobile) */
+.wa-phone-pair-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    max-width: 260px;
+    margin-top: 2px;
+}
+
+.wa-phone-pair-link {
+    background: transparent;
+    border: none;
+    padding: 4px 8px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+    opacity: 0.82;
+    transition: color 0.2s ease, opacity 0.2s ease;
+}
+
+.wa-phone-pair-link:hover {
+    color: #4f46e5;
+    opacity: 1;
+}
+
+.wa-phone-pair-form {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    margin-top: 4px;
+    animation: fadeIn 0.18s ease-out;
+}
+
+.wa-phone-pair-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+}
+
+.wa-pair-phone-input {
+    flex: 1;
+    min-width: 0;
+    background: #ffffff;
+    border: 1px solid rgba(0, 0, 0, 0.14);
+    padding: 7px 10px;
+    border-radius: 9px;
+    font-size: 12.5px;
+    color: var(--text-primary);
+    outline: none;
+    box-sizing: border-box;
+    text-align: center;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.wa-pair-phone-input:focus {
+    border-color: #4f46e5;
+    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
+}
+
+.wa-pair-submit-btn {
+    flex-shrink: 0;
+    background: rgba(79, 70, 229, 0.1);
+    color: #4f46e5;
+    border: 1px solid rgba(79, 70, 229, 0.24);
+    border-radius: 9px;
+    padding: 7px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.2s ease, color 0.2s ease;
+}
+
+.wa-pair-submit-btn:hover {
+    background: #4f46e5;
+    color: #ffffff;
+}
+
+.wa-phone-pair-cancel {
+    background: transparent;
+    border: none;
+    padding: 0 4px;
+    font-size: 11px;
+    color: #94a3b8;
+    cursor: pointer;
+    text-decoration: underline;
+    transition: color 0.2s ease;
+}
+
+.wa-phone-pair-cancel:hover {
+    color: var(--text-secondary);
 }
 
 .wa-pairing-code-box {
@@ -1877,51 +1972,4 @@ body.demo-mode.demo-chat-collapsed:not(.iframe-mode) .demo-widget-bubble {
     background: rgba(239, 68, 68, 0.08) !important;
     color: #dc2626 !important;
     border-color: rgba(239, 68, 68, 0.25) !important;
-}
-
-@media (max-width: 768px) {
-    .wa-mobile-pair-only.visible {
-        display: flex !important;
-        flex-direction: column;
-        align-items: stretch;
-        gap: 10px;
-        width: 100%;
-        margin-top: 14px;
-    }
-    .wa-mobile-pair-divider {
-        font-size: 12px;
-        color: var(--text-secondary);
-        display: flex;
-        align-items: center;
-        gap: 8px;
-    }
-    .wa-mobile-pair-divider::before,
-    .wa-mobile-pair-divider::after {
-        content: '';
-        flex: 1;
-        height: 1px;
-        background: rgba(0, 0, 0, 0.1);
-    }
-    .wa-pair-phone-input {
-        width: 100%;
-        background: #ffffff;
-        border: 1px solid rgba(0, 0, 0, 0.14);
-        padding: 11px 14px;
-        border-radius: 12px;
-        font-size: 14px;
-        color: var(--text-primary);
-        outline: none;
-        box-sizing: border-box;
-        text-align: center;
-    }
-    .wa-pair-phone-input:focus {
-        border-color: #4f46e5;
-        box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
-    }
-    .wa-pair-btn {
-        width: 100% !important;
-        margin: 0 !important;
-        padding: 10px 16px !important;
-        font-size: 14px !important;
-    }
 }

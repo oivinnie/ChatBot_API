@@ -6,7 +6,7 @@
     <meta name="darkreader-lock">
     <meta name="color-scheme" content="light only">
     <title>Painel de Configuração - DKChatBot</title>
-    <link rel="stylesheet" href="/style.css?v=10">
+    <link rel="stylesheet" href="/style.css?v=11">
     <link rel="icon" href="/favicon.ico?v=2" type="image/x-icon">
     <script>
         (function blockDarkReader() {
@@ -310,13 +310,30 @@
                             Carregando status...
                         </div>
 
-                        <div id="waQrContainer" style="display: none; background: #ffffff; padding: 12px; border-radius: 12px; border: 1px solid rgba(0,0,0,0.06); box-shadow: 0 4px 12px rgba(0,0,0,0.05); margin-bottom: 15px;">
+                        <div id="waQrContainer" style="display: none; background: #ffffff; padding: 12px; border-radius: 12px; border: 1px solid rgba(0,0,0,0.06); box-shadow: 0 4px 12px rgba(0,0,0,0.05); margin-bottom: 10px;">
                             <img id="waQrImage" src="" alt="WhatsApp QR Code" style="width: 200px; height: 200px; display: block;">
+                        </div>
+
+                        <div id="waPhonePairWrap" class="wa-phone-pair-wrap" style="display: none;">
+                            <button type="button" id="waTogglePhonePairBtn" class="wa-phone-pair-link">
+                                Conectar com número de telefone
+                            </button>
+                            <div id="waPhonePairForm" class="wa-phone-pair-form" style="display: none;">
+                                <div class="wa-phone-pair-row">
+                                    <input type="tel" id="waPairPhoneInput" class="wa-pair-phone-input" placeholder="(11) 99999-9999">
+                                    <button type="button" id="waPairBtn" class="wa-pair-submit-btn">
+                                        <span>Gerar código</span>
+                                    </button>
+                                </div>
+                                <button type="button" id="waClosePhonePairBtn" class="wa-phone-pair-cancel">
+                                    ocultar
+                                </button>
+                            </div>
                         </div>
 
                         <div id="waPairingCodeContainer" class="wa-pairing-code-box" style="display: none;">
                             <div class="wa-pairing-instructions">
-                                No WhatsApp deste celular: <strong>Dispositivos conectados → Conectar dispositivo → Conectar com número de telefone (na parte de baixo)</strong> e digite o código:
+                                No WhatsApp do seu celular: <strong>Dispositivos conectados → Conectar dispositivo → Conectar com número de telefone (na parte de baixo)</strong> e digite o código:
                             </div>
                             <div id="waPairingCodeText" class="wa-pairing-code-value">----</div>
                             <div class="wa-pairing-actions">
@@ -336,14 +353,6 @@
                         <button type="button" id="waActivateBtn" class="admin-btn btn-save" style="display: none; width: auto; padding: 10px 24px; margin-top: 10px; min-width: 140px; background: #10b981; border-color: #10b981;">
                             <span>Ativar</span>
                         </button>
-
-                        <div id="waMobilePairWrap" class="wa-mobile-pair-only" style="display: none;">
-                            <div class="wa-mobile-pair-divider">ou conectar neste celular</div>
-                            <input type="tel" id="waPairPhoneInput" class="wa-pair-phone-input" placeholder="WhatsApp com DDD (ex: (11) 99999-9999)">
-                            <button type="button" id="waPairBtn" class="admin-btn btn-save wa-pair-btn">
-                                <span>📱 Conectar com Código</span>
-                            </button>
-                        </div>
                     </div>
                 </div>
             </div>
@@ -434,6 +443,6 @@
         </div>
     </div>
 
-    <script src="/admin/painel.js?v=1"></script>
+    <script src="/admin/painel.js?v=2"></script>
 </body>
 </html>
