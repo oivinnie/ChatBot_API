@@ -1,5 +1,5 @@
 /**
- * DKSOFT Chatbot - Admin Dashboard frontend logic
+ * DKSOFT Chatbot - Painel Administrativo autenticado
  * Copyright © 2026.
  */
 
@@ -51,14 +51,7 @@ function applyTheme(themeName) {
 // Hash público do widget (carregado em memória somente após autenticação via sessão HttpOnly)
 let hash = '';
 
-// DOM Elements - Login Section
-const loginSection = document.getElementById('loginSection');
-const loginSchoolId = document.getElementById('loginSchoolId');
-const loginSchoolCnpj = document.getElementById('loginSchoolCnpj');
-const loginValidateBtn = document.getElementById('loginValidateBtn');
-
 // DOM Elements - Config Section
-const configSection = document.getElementById('configSection');
 const addSchoolBtn = document.getElementById('addSchoolBtn');
 const schoolsCountBadge = document.getElementById('schoolsCountBadge');
 const franchiseModeBadge = document.getElementById('franchiseModeBadge');
@@ -87,6 +80,7 @@ const widgetPreviewBubble = document.getElementById('widgetPreviewBubble');
 const widgetPreviewLauncher = document.getElementById('widgetPreviewLauncher');
 
 const saveBtn = document.getElementById('saveBtn');
+const logoutSchoolBtn = document.getElementById('logoutSchoolBtn');
 const unsavedChangesBadge = document.getElementById('unsavedChangesBadge');
 
 // DOM Elements - Add School Modal
@@ -113,6 +107,7 @@ let primarySchoolInfo = { id_atendimento: '', nome_fantasia: '', cnpj: '' };
 const expandedLinkIds = new Set();
 const schoolHealthState = new Map();
 let schoolFilterQuery = '';
+let waPollingTimer = null;
 
 function escapeHtml(str) {
     if (!str) return '';
@@ -144,11 +139,12 @@ function isAutoDksoftLink(url) {
 }
 
 function markDirty(isDirty = true) {
-    if (!unsavedChangesBadge) return;
-    if (isDirty) {
-        unsavedChangesBadge.classList.add('visible');
-    } else {
-        unsavedChangesBadge.classList.remove('visible');
+    const dirty = Boolean(isDirty);
+    if (unsavedChangesBadge) {
+        unsavedChangesBadge.classList.toggle('visible', dirty);
+    }
+    if (saveBtn) {
+        saveBtn.classList.toggle('visible', dirty);
     }
 }
 
@@ -169,26 +165,13 @@ function updateWidgetPreview() {
     }
 }
 
-let waPollingTimer = null;
-
-function showLoginView() {
+function redirectToLogin() {
     if (waPollingTimer) {
         clearInterval(waPollingTimer);
         waPollingTimer = null;
     }
-    hash = '';
-    document.body.classList.remove('admin-panel-active');
-    loginSection.style.display = 'flex';
-    configSection.style.display = 'none';
-    applyTheme('indigo'); // Tema padrão para login
-}
-
-function redirectToLogin() {
     localStorage.removeItem('school_hash');
-    if (window.location.search) {
-        window.history.replaceState(null, '', window.location.pathname);
-    }
-    showLoginView();
+    window.location.replace('/admin');
 }
 
 function handleAuthFailure(response) {
@@ -199,43 +182,19 @@ function handleAuthFailure(response) {
     return false;
 }
 
-// Controla o fluxo de exibição das telas usando a sessão autenticada no servidor
-async function setupPageFlow() {
+// Desloga/Troca de escola
+async function logoutSchool() {
     if (waPollingTimer) {
         clearInterval(waPollingTimer);
         waPollingTimer = null;
     }
-    if (window.location.search) {
-        window.history.replaceState(null, '', window.location.pathname);
-    }
-
-    try {
-        const sessionRes = await fetch('/api/escola/session');
-        const sessionData = await sessionRes.json().catch(() => ({ authenticated: false }));
-        if (sessionRes.ok && sessionData.authenticated) {
-            document.body.classList.add('admin-panel-active');
-            loginSection.style.display = 'none';
-            configSection.style.display = 'flex';
-            await loadConfig();
-            checkWhatsAppStatus();
-            waPollingTimer = setInterval(checkWhatsAppStatus, 3000);
-            return;
-        }
-    } catch (err) {
-        console.error('Erro ao verificar sessão do painel:', err);
-    }
-
-    showLoginView();
-}
-
-// Desloga/Troca de escola
-async function logoutSchool() {
     try {
         await fetch('/api/escola/logout', { method: 'POST' });
     } catch (err) {}
     localStorage.removeItem('school_hash');
-    showLoginView();
+    window.location.replace('/admin');
 }
+window.logoutSchool = logoutSchool;
 
 // Habilita ou desabilita campos de configuração
 function disableConfigFields(disabled) {
@@ -285,28 +244,6 @@ function formatPhone(value) {
     }
 }
 
-/**
- * Formata CPF (<= 11 dígitos) ou CNPJ (12-14 dígitos) durante a digitação.
- */
-function formatCnpjOrCpf(value) {
-    if (!value) return '';
-    const d = String(value).replace(/\D/g, '').slice(0, 14);
-    if (!d) return '';
-    if (d.length <= 11) {
-        if (d.length <= 3) return d;
-        if (d.length <= 6) return `${d.slice(0, 3)}.${d.slice(3)}`;
-        if (d.length <= 9) return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6)}`;
-        return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`;
-    }
-    if (d.length <= 12) {
-        return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8)}`;
-    }
-    return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}`;
-}
-
-/**
- * Aplica máscara de entrada preservando a posição do cursor.
- */
 function attachMaskedInput(inputEl, formatter) {
     if (!inputEl) return;
     inputEl.addEventListener('input', (e) => {
@@ -356,7 +293,6 @@ function renderSchoolsSection(options = {}) {
         schoolsToolbar.style.display = schoolsData.length > 0 ? 'flex' : 'none';
     }
 
-    // Exibe o campo Nome da Franquia apenas quando há 2 ou mais escolas
     if (franchiseNameGroup && franchiseNameInput) {
         if (schoolsData.length >= 2) {
             franchiseNameGroup.style.display = 'flex';
@@ -653,33 +589,33 @@ function mergeServerSchoolsPreservingEdits(serverSchools) {
     });
 }
 
-// Carrega as configuracoes atuais do servidor
+// Carrega as configurações atuais do servidor
 async function loadConfig() {
     disableConfigFields(false);
 
     try {
         const response = await fetch('/api/config');
-        if (handleAuthFailure(response)) return;
+        if (handleAuthFailure(response)) return false;
         if (response.status === 404) {
-            window.location.href = '/404.html';
-            return;
+            await logoutSchool();
+            return false;
         }
         if (response.status === 403) {
             const errData = await response.json().catch(() => ({}));
             localStorage.removeItem('school_hash');
             if (errData.error === 'FORBIDDEN') {
-                redirectToLogin();
-                return;
+                await logoutSchool();
+                return false;
             }
             showCustomModal({
                 title: 'Atenção',
                 message: errData.message || 'Não foi possível entrar. Entre em contato com o suporte.',
                 icon: '🔒',
                 onConfirm: () => {
-                    window.location.href = window.location.pathname;
+                    logoutSchool();
                 }
             });
-            return;
+            return false;
         }
         if (!response.ok) {
             throw new Error(`Erro ao carregar configurações (${response.status})`);
@@ -721,22 +657,18 @@ async function loadConfig() {
         updateWidgetPreview();
         markDirty(false);
 
-        // Atualiza a visualização do chat em nova aba (equivalente ao antigo Voltar ao Chat)
         if (widgetTestLink && hash) {
-            widgetTestLink.href = `index.html?i=${encodeURIComponent(hash)}`;
+            widgetTestLink.href = `/?i=${encodeURIComponent(hash)}`;
         }
 
-        // Testa conexão e token de todas as escolas incluídas automaticamente ao abrir o painel
         checkAllSchoolsHealth();
 
-        // Atualizar instrução de incorporação com a chave da escola
         const embedBox = document.querySelector('.code-box-embed');
         if (embedBox) {
             const hostUrl = window.location.origin;
             embedBox.textContent = `<script src="${hostUrl}/widget.js?i=${hash}"></script>`;
         }
 
-        // Buscar informações adicionais da empresa para exibir no cabeçalho
         try {
             const infoResponse = await fetch(`/api/info?i=${hash}`);
             const infoData = await infoResponse.json();
@@ -746,9 +678,11 @@ async function loadConfig() {
         } catch (infoErr) {
             console.error('Erro ao carregar detalhes da empresa no cabeçalho:', infoErr);
         }
+        return true;
     } catch (err) {
         console.error('Erro ao carregar configuracoes:', err);
         showAlert('error', 'Falha ao carregar as configurações do servidor.');
+        return false;
     }
 }
 
@@ -1024,7 +958,7 @@ function showCustomModal({ title, message, icon = '⚠️', isConfirm = false, o
     }
 
     modal.style.display = 'flex';
-    modal.offsetHeight; // Força reflow
+    modal.offsetHeight;
     modal.style.opacity = '1';
     modal.querySelector('.modal-content').style.transform = 'scale(1)';
 
@@ -1056,7 +990,6 @@ function showCustomModal({ title, message, icon = '⚠️', isConfirm = false, o
     });
 }
 
-// Exibe alertas na tela redirecionando para o modal customizado
 function showAlert(type, message) {
     if (type === 'success') {
         showCustomModal({ title: 'Sucesso', message, icon: '🎉' });
@@ -1065,7 +998,6 @@ function showAlert(type, message) {
     }
 }
 
-// Bloqueia ou desbloqueia botoes de acao
 function setButtonsState(disabled, textSave = '💾 Salvar Configurações') {
     if (saveBtn) {
         saveBtn.disabled = disabled;
@@ -1074,58 +1006,10 @@ function setButtonsState(disabled, textSave = '💾 Salvar Configurações') {
     }
 }
 
-// Valida a escola na base central MySQL (Login/Entrada)
-async function validateSchool() {
-    const idVal = loginSchoolId.value.trim();
-    const cnpjVal = loginSchoolCnpj.value.trim();
-    
-    if (!idVal || !cnpjVal) {
-        showAlert('error', 'Preencha o ID da escola e o CNPJ para validar.');
-        return;
-    }
-    
-    loginValidateBtn.disabled = true;
-    loginValidateBtn.querySelector('span').textContent = 'Validando...';
-    
-    try {
-        const response = await fetch('/api/escola/validar', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ id_atendimento: idVal, cnpj: cnpjVal })
-        });
-        
-        const data = await response.json();
-        
-        loginValidateBtn.disabled = false;
-        loginValidateBtn.querySelector('span').textContent = '🚪 Acessar';
-        
-        if (data.success) {
-            showCustomModal({
-                title: 'Sucesso',
-                message: `Escola Encontrada!<br>ID: ${escapeHtml(data.id_atendimento)}<br>Nome Fantasia: ${escapeHtml(data.nome_fantasia)}`,
-                icon: '🎉',
-                onConfirm: () => {
-                    setupPageFlow();
-                }
-            });
-        } else {
-            showAlert('error', `Atenção: ${data.error}`);
-        }
-    } catch (err) {
-        loginValidateBtn.disabled = false;
-        loginValidateBtn.querySelector('span').textContent = '🚪 Acessar';
-        console.error('Erro ao validar escola:', err);
-        showAlert('error', 'Erro de comunicação ao validar a escola. Tente novamente.');
-    }
-}
-
-// Salva as configuracoes no banco central
+// Salva as configurações no banco central
 async function saveConfig() {
     if (!hash) return;
     
-    // Validar se ao menos 1 checkbox esta marcado
     if (!showFinanceiro.checked && !showBoletim.checked && !showValidador.checked && !showPortalAluno.checked && !showInteressados.checked) {
         showAlert('error', 'Selecione pelo menos uma opção para ser exibida no chatbot.');
         return;
@@ -1204,13 +1088,9 @@ async function saveConfig() {
     }
 }
 
-// Event Listeners - Login Section
-if (loginValidateBtn) {
-    loginValidateBtn.addEventListener('click', validateSchool);
-}
-
 // Event Listeners - Config Section
 if (saveBtn) saveBtn.addEventListener('click', saveConfig);
+if (logoutSchoolBtn) logoutSchoolBtn.addEventListener('click', logoutSchool);
 if (schoolSearchInput) {
     schoolSearchInput.addEventListener('input', (e) => {
         schoolFilterQuery = e.target.value || '';
@@ -1258,7 +1138,6 @@ if (widgetText) {
     });
 }
 attachMaskedInput(newSchoolWhatsapp, formatPhone);
-attachMaskedInput(loginSchoolCnpj, formatCnpjOrCpf);
 if (addSchoolModal) {
     addSchoolModal.addEventListener('click', (e) => {
         if (e.target === e.currentTarget) {
@@ -1330,11 +1209,13 @@ if (copyWidgetCodeBtn) {
 // Lógica de abertura/fechamento do seletor de Emojis
 const emojiPicker = document.getElementById('emojiPicker');
 
-botEmoji.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (!hash) return;
-    emojiPicker.style.display = emojiPicker.style.display === 'none' ? 'grid' : 'none';
-});
+if (botEmoji) {
+    botEmoji.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!hash) return;
+        emojiPicker.style.display = emojiPicker.style.display === 'none' ? 'grid' : 'none';
+    });
+}
 
 document.querySelectorAll('.emoji-option').forEach(option => {
     option.addEventListener('click', () => {
@@ -1346,7 +1227,7 @@ document.querySelectorAll('.emoji-option').forEach(option => {
 });
 
 document.addEventListener('click', (e) => {
-    if (emojiPicker && !botEmoji.contains(e.target) && !emojiPicker.contains(e.target)) {
+    if (emojiPicker && botEmoji && !botEmoji.contains(e.target) && !emojiPicker.contains(e.target)) {
         emojiPicker.style.display = 'none';
     }
 });
@@ -1399,7 +1280,7 @@ async function checkWhatsAppStatus() {
         } else if (data.status === 'PAIRING_READY') {
             if (waStatusText) {
                 waStatusText.textContent = 'Digite o código abaixo no WhatsApp do seu celular';
-                waStatusText.style.color = '#d97706'; // amber
+                waStatusText.style.color = '#d97706';
             }
             if (waQrContainer) waQrContainer.style.display = 'none';
             if (data.pairingCode) {
@@ -1419,7 +1300,7 @@ async function checkWhatsAppStatus() {
         } else if (data.status === 'QR_READY') {
             if (waStatusText) {
                 waStatusText.textContent = 'Aguardando leitura do QR Code... Se já conectou no celular, aguarde.';
-                waStatusText.style.color = '#d97706'; // amber
+                waStatusText.style.color = '#d97706';
             }
             if (waPairingCodeContainer) waPairingCodeContainer.style.display = 'none';
             
@@ -1444,7 +1325,7 @@ async function checkWhatsAppStatus() {
             }
             if (waStatusText) {
                 waStatusText.innerHTML = infoText;
-                waStatusText.style.color = '#059669'; // green/emerald
+                waStatusText.style.color = '#059669';
             }
             if (waQrContainer) waQrContainer.style.display = 'none';
             if (waPairingCodeContainer) waPairingCodeContainer.style.display = 'none';
@@ -1458,7 +1339,7 @@ async function checkWhatsAppStatus() {
         } else {
             if (waStatusText) {
                 waStatusText.textContent = 'Desconectado';
-                waStatusText.style.color = '#ef4444'; // red
+                waStatusText.style.color = '#ef4444';
             }
             if (waQrContainer) waQrContainer.style.display = 'none';
             if (waPairingCodeContainer) waPairingCodeContainer.style.display = 'none';
@@ -1492,7 +1373,6 @@ function confirmWhatsAppTerms(onAccepted) {
     });
 }
 
-// Ativar o WhatsApp via QR Code (exibe modal de boas práticas antes de conectar)
 if (waActivateBtn) {
     waActivateBtn.addEventListener('click', () => {
         if (!hash) return;
@@ -1523,7 +1403,6 @@ if (waActivateBtn) {
     });
 }
 
-// Conectar WhatsApp por código de pareamento (apenas telas menores / celular)
 if (waPairBtn) {
     waPairBtn.addEventListener('click', () => {
         if (!hash) return;
@@ -1605,7 +1484,6 @@ if (waCancelPairingBtn) {
     });
 }
 
-// Desconectar o WhatsApp
 if (waDisconnectBtn) {
     waDisconnectBtn.addEventListener('click', () => {
         if (!hash) return;
@@ -1640,7 +1518,6 @@ if (waDisconnectBtn) {
     });
 }
 
-// Atualizar status manualmente com cooldown de 60 segundos
 if (waRefreshBtn) {
     waRefreshBtn.addEventListener('click', async () => {
         const span = waRefreshBtn.querySelector('span') || waRefreshBtn;
@@ -1667,42 +1544,6 @@ if (waRefreshBtn) {
     });
 }
 
-// Funções do Modal "Como Localizar?"
-function showHowToFindModal() {
-    const modal = document.getElementById('howToFindModal');
-    if (!modal) return;
-    modal.style.display = 'flex';
-    setTimeout(() => {
-        modal.style.opacity = '1';
-        const content = modal.querySelector('.modal-content');
-        if (content) content.style.transform = 'scale(1)';
-    }, 10);
-}
-
-function closeHowToFindModal() {
-    const modal = document.getElementById('howToFindModal');
-    if (!modal) return;
-    modal.style.opacity = '0';
-    const content = modal.querySelector('.modal-content');
-    if (content) content.style.transform = 'scale(0.9)';
-    setTimeout(() => {
-        modal.style.display = 'none';
-    }, 200);
-}
-
-// Fecha o modal ao clicar fora da área de conteúdo
-document.addEventListener('DOMContentLoaded', () => {
-    const howToFindModal = document.getElementById('howToFindModal');
-    if (howToFindModal) {
-        howToFindModal.addEventListener('click', (e) => {
-            if (e.target === e.currentTarget) {
-                closeHowToFindModal();
-            }
-        });
-    }
-});
-
-// Função utilitária universal para copiar texto (funciona em HTTPS e HTTP sem SSL)
 function copyTextToClipboard(textToCopy) {
     if (!textToCopy) return Promise.reject(new Error('Nenhum texto para copiar'));
     
@@ -1749,7 +1590,6 @@ function fallbackCopyText(textToCopy) {
     });
 }
 
-// Função utilitária para copiar valor do input para a área de transferência
 function copyInputText(inputId, btnElement) {
     const input = document.getElementById(inputId);
     if (!input || !input.value) return;
@@ -1772,8 +1612,23 @@ function copyInputText(inputId, btnElement) {
         showAlert('error', 'Falha ao copiar o link.');
     });
 }
+window.copyInputText = copyInputText;
 
-// Inicializa na abertura da pagina
-window.onload = () => {
-    setupPageFlow();
-};
+// Garante revalidação ao voltar pelo histórico (bfcache) após logout
+window.addEventListener('pageshow', (e) => {
+    if (e.persisted) {
+        window.location.reload();
+    }
+});
+
+async function initAdminPanel() {
+    if (window.location.search) {
+        window.history.replaceState(null, '', window.location.pathname);
+    }
+    const ok = await loadConfig();
+    if (!ok) return;
+    checkWhatsAppStatus();
+    waPollingTimer = setInterval(checkWhatsAppStatus, 3000);
+}
+
+window.onload = initAdminPanel;

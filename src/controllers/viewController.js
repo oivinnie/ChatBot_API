@@ -1,13 +1,52 @@
 /**
  * DKSOFT Chatbot - ViewController
- * Entrega das páginas HTML estáticas (Views) e fallback 404
+ * Entrega das páginas HTML/JS (Views) com proteção de sessão no painel admin e fallback 404
  */
 
 const path = require('path');
 const env = require('../config/env');
+const adminAuthService = require('../services/adminAuthService');
 
-function renderAdmin(req, res) {
-    res.sendFile(path.join(env.ROOT_DIR, 'public', 'admin.html'));
+function setNoStoreHeaders(res) {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+}
+
+function hasValidAdminSession(req) {
+    const token = adminAuthService.extractSessionToken(req);
+    return Boolean(adminAuthService.verifySessionToken(token));
+}
+
+function renderAdminLogin(req, res) {
+    setNoStoreHeaders(res);
+    if (hasValidAdminSession(req)) {
+        return res.redirect('/admin/painel');
+    }
+    return res.sendFile(path.join(env.ROOT_DIR, 'src', 'views', 'admin-login.html'));
+}
+
+function renderAdminLoginJs(req, res) {
+    setNoStoreHeaders(res);
+    res.type('application/javascript');
+    return res.sendFile(path.join(env.ROOT_DIR, 'src', 'views', 'admin-login.js'));
+}
+
+function renderAdminPanel(req, res) {
+    setNoStoreHeaders(res);
+    if (!hasValidAdminSession(req)) {
+        return res.redirect('/admin');
+    }
+    return res.sendFile(path.join(env.ROOT_DIR, 'src', 'views', 'admin-panel.html'));
+}
+
+function renderAdminPanelJs(req, res) {
+    setNoStoreHeaders(res);
+    if (!hasValidAdminSession(req)) {
+        return res.status(401).type('application/javascript').send('window.location.replace("/admin");');
+    }
+    res.type('application/javascript');
+    return res.sendFile(path.join(env.ROOT_DIR, 'src', 'views', 'admin-panel.js'));
 }
 
 function handleNotFound(req, res) {
@@ -19,6 +58,9 @@ function handleNotFound(req, res) {
 }
 
 module.exports = {
-    renderAdmin,
+    renderAdminLogin,
+    renderAdminLoginJs,
+    renderAdminPanel,
+    renderAdminPanelJs,
     handleNotFound
 };

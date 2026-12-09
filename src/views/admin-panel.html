@@ -5,11 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="darkreader-lock">
     <meta name="color-scheme" content="light only">
-    <title>Configurações do chatbot DKSoft</title>
-    <link rel="stylesheet" href="style.css?v=8">
-	<link rel="icon" href="/favicon.ico?v=2" type="image/x-icon">
+    <title>Painel de Configuração - DKChatBot</title>
+    <link rel="stylesheet" href="/style.css?v=10">
+    <link rel="icon" href="/favicon.ico?v=2" type="image/x-icon">
     <script>
-        // Proteção extra contra versões antigas do Dark Reader que ignoram <meta name="darkreader-lock">
         (function blockDarkReader() {
             function cleanDarkReader() {
                 document.querySelectorAll('style.darkreader, link.darkreader, meta[name="darkreader"]').forEach(function (el) {
@@ -52,7 +51,7 @@
         })();
     </script>
 </head>
-<body>
+<body class="admin-panel-active">
     <style>
         html, body {
             color-scheme: light only !important;
@@ -65,31 +64,6 @@
                 radial-gradient(at 50% 100%, rgba(124, 58, 237, 0.14) 0px, transparent 55%),
                 linear-gradient(135deg, #e0e7ff 0%, #ede9fe 50%, #dbeafe 100%);
             background-attachment: fixed;
-        }
-        .login-divider {
-            width: 1px;
-            height: 300px;
-            background: var(--border-color);
-            flex-shrink: 0;
-        }
-        @media (max-width: 720px) {
-            #loginSection {
-                flex-direction: column !important;
-                padding: 28px 24px !important;
-                gap: 28px !important;
-                max-width: 420px !important;
-                max-height: none !important;
-                overflow-y: visible !important;
-            }
-            .login-divider {
-                display: none !important;
-            }
-            .login-column {
-                width: 100% !important;
-            }
-            #loginForm {
-                max-width: 100% !important;
-            }
         }
         .btn-success-feedback {
             background: rgba(16, 185, 129, 0.12) !important;
@@ -116,58 +90,7 @@
         }
     </style>
 
-    <!-- 1. TELA DE LOGIN / VALIDAÇÃO DA ESCOLA (Exibida se não houver hash) -->
-    <div id="loginSection" class="container admin-card" style="display: flex; max-width: 980px; width: 92%; margin: 60px auto; padding: 44px 52px; flex-direction: row; align-items: center; justify-content: space-between; gap: 48px; border-radius: 24px; box-shadow: 0 15px 35px rgba(0, 0, 0, 0.08); height: auto;">
-        <!-- Coluna Esquerda: Form de Login -->
-        <div class="login-column" style="flex: 1; display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 0;">
-            <div style="display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 14px;">
-                <img src="/favicon.ico?v=2" alt="DKSOFT Chatbot Ícone" style="width: 44px; height: 44px; object-fit: contain; flex-shrink: 0;">
-                <img src="https://www.dksoft.com.br/images/logo.png" alt="DKSoft Logo" style="width: 155px; height: auto; object-fit: contain;">
-            </div>
-            <h2 style="font-size: 20px; font-weight: 700; color: var(--text-primary); margin: 0 0 6px 0;">Acesso ao DKChatBot</h2>
-            <p style="font-size: 13px; color: var(--text-secondary); margin: 0 0 22px 0;">Preencha o CNPJ e o ID da escola para começar.</p>
-            
-            <form id="loginForm" onsubmit="event.preventDefault();" style="width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 16px;">
-			<div class="form-group" style="text-align: left;">
-				<label for="loginSchoolCnpj" style="font-size: 12px;">CNPJ</label>
-				<input type="text" id="loginSchoolCnpj" placeholder="Ex: 00.000.000/0000-00" maxlength="18" required style="width: 100%; box-sizing: border-box; padding: 12px 16px; font-size: 15px;">
-			</div>
-
-			<div class="form-group" style="text-align: left;">
-				<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: nowrap;">
-					<label for="loginSchoolId" style="font-size: 12px; white-space: nowrap;">ID da Escola</label>
-					<small style="cursor: pointer; color: #4f46e5; text-decoration: underline; font-weight: 500; white-space: nowrap;" onclick="showHowToFindModal()">Como Localizar?</small>
-				</div>
-				<input type="text" id="loginSchoolId" placeholder="Ex: 123" required maxlength="6" style="width: 100%; box-sizing: border-box; padding: 12px 16px; font-size: 15px;">
-			</div>
-
-			<button type="button" id="loginValidateBtn" class="admin-btn btn-save" style="width: 100%; padding: 12px 16px; margin: 6px 0 0 0; font-size: 15px;">
-				<span>🚪 Acessar</span>
-			</button>
-		</form>
-        </div>
-
-        <!-- Divisor vertical -->
-        <div class="login-divider"></div>
-
-        <!-- Coluna Direita: DrianoDK e Balão -->
-        <div class="login-column" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0;">
-            <div style="position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; max-width: 280px;">
-                <!-- Balão de fala -->
-                <div style="position: relative; background: #ffffff; color: var(--text-primary); border: 1px solid var(--border-color); padding: 14px 16px; border-radius: 16px; font-size: 19px; font-weight: 600; line-height: 1.4; box-shadow: 0 4px 15px rgba(0, 0, 0, 0.05); text-align: center; margin-bottom: 18px; width: 100%; box-sizing: border-box;">
-                    Para mais informações sobre o DKChatBot, acesse 
-                    <a href="https://www.dksoft.com.br" target="_blank" style="color: #4f46e5; font-weight: 700; text-decoration: underline;">esse link</a>.
-                    <!-- Triângulo do balão -->
-                    <div style="position: absolute; bottom: -6px; left: 50%; transform: translateX(-50%) rotate(45deg); width: 10px; height: 10px; background: #ffffff; border-right: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color);"></div>
-                </div>
-                <!-- Imagem do Driano -->
-                <img src="DrianoDK.png" alt="DrianoDK" style="width: 210px; height: 210px; border-radius: 50%; object-fit: cover; background: linear-gradient(145deg, #d6dfee 0%, #bfcbe2 100%); border: 4px solid #ffffff; box-shadow: 0 4px 15px rgba(0,0,0,0.08);">
-            </div>
-        </div>
-    </div>
-
-    <!-- 2. PAINEL DE CONFIGURAÇÕES (Exibido se houver hash) -->
-    <div id="configSection" class="container admin-card" style="display: none;">
+    <div id="configSection" class="container admin-card">
         <!-- Header Flutuante -->
         <div class="admin-header-floating">
             <div class="admin-header-brand">
@@ -176,12 +99,14 @@
             </div>
             <div class="admin-header-actions">
                 <span id="unsavedChangesBadge" class="unsaved-badge">● Alterações não salvas</span>
-                <button type="button" id="saveBtn" class="admin-btn btn-save">
-                    <span>💾 Salvar Configurações</span>
-                </button>
-                <button type="button" class="admin-btn btn-back" onclick="logoutSchool()" style="background: rgba(0,0,0,0.04); color: var(--text-primary); border-color: var(--border-color);">
-                    🚪 Sair / Outra Escola
-                </button>
+                <div class="admin-header-buttons">
+                    <button type="button" id="saveBtn" class="admin-btn btn-save admin-save-btn">
+                        <span>💾 Salvar Configurações</span>
+                    </button>
+                    <button type="button" id="logoutSchoolBtn" class="admin-btn btn-back admin-logout-btn">
+                        🚪 Sair / Outra Escola
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -224,7 +149,7 @@
 
                 <!-- Lista Horizontal de Escolas -->
                 <div id="schoolsList" class="schools-list">
-                    <!-- Cards inseridos via admin.js -->
+                    <!-- Cards inseridos via painel.js -->
                 </div>
             </section>
 
@@ -362,7 +287,7 @@
                         <button type="button" id="copyWidgetCodeBtn" class="admin-btn btn-test" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 10px; font-size: 13px; font-weight: 600; cursor: pointer; border-radius: 10px; transition: all 0.2s; box-sizing: border-box;">
                             📋 Copiar Código do Widget
                         </button>
-                        <a id="widgetTestLink" href="index.html" target="_blank" class="admin-btn btn-test" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 10px; text-decoration: none; background: rgba(79, 70, 229, 0.08); border-color: rgba(79, 70, 229, 0.2); color: #4f46e5; border-radius: 10px; font-weight: 600; font-size: 13px; text-align: center; box-sizing: border-box; transition: all 0.2s;">
+                        <a id="widgetTestLink" href="/" target="_blank" rel="noopener noreferrer" class="admin-btn btn-test" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 10px; text-decoration: none; background: rgba(79, 70, 229, 0.08); border-color: rgba(79, 70, 229, 0.2); color: #4f46e5; border-radius: 10px; font-weight: 600; font-size: 13px; text-align: center; box-sizing: border-box; transition: all 0.2s;">
                             <span>🖥️ Testar Widget em Nova Aba</span>
                         </a>
                     </div>
@@ -377,8 +302,8 @@
                         </button>
                     </div>
                     <p style="font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin: 0;">
-                        Escaneie o QR Code abaixo com seu celular para ativar o atendimento automático no WhatsApp. <a href="https://dksoft.com.br/comunicacao.php#detalhe-whatsapp" target="_blank">Saiba mais</a>.
-                    </p>			
+                        Escaneie o QR Code abaixo com seu celular para ativar o atendimento automático no WhatsApp. <a href="https://dksoft.com.br/comunicacao.php#detalhe-whatsapp" target="_blank" rel="noopener noreferrer">Saiba mais</a>.
+                    </p>
 
                     <div class="whatsapp-status-card" style="background: rgba(255, 255, 255, 0.45); border: 1px solid rgba(0,0,0,0.06); padding: 20px; border-radius: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; flex-grow: 1; min-height: 280px; text-align: center;">
                         <div id="waStatusText" style="font-size: 15px; font-weight: 600; margin-bottom: 15px; color: var(--text-primary);">
@@ -496,27 +421,6 @@
         </div>
     </div>
 
-    <!-- Modal "Como Localizar?" -->
-    <div id="howToFindModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(4px); z-index: 10000000; align-items: center; justify-content: center; opacity: 0; transition: opacity 0.2s ease;">
-        <div class="modal-content" style="background: #ffffff; padding: 28px; border-radius: 20px; max-width: 600px; width: 90%; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04); transform: scale(0.9); transition: transform 0.2s ease; border: 1px solid rgba(0,0,0,0.05); position: relative; text-align: left;">
-            <h3 style="font-size: 18px; font-weight: 700; color: #1e1b4b; margin: 0 0 14px 0; display: flex; align-items: center; gap: 8px;">
-                🔍 Como Localizar o ID da Escola?
-            </h3>
-            <p style="font-size: 14px; color: #475569; line-height: 1.6; margin: 0 0 16px 0;">
-                Abra o sistema DKSOFT, o ID da Escola é exibido na barra de título do programa, como mostra o exemplo da imagem abaixo:
-            </p>
-            <div style="width: 100%; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background: #f8fafc;">
-                <img src="https://dksoft.com.br/images/indicadores/identificacao-escola.jpg" alt="Exemplo ID DKSOFT" style="width: 60%; height: auto; display: block; margin: 0 auto;">
-            </div>
-			<p style="font-size: 14px; color: #475569; line-height: 1.6; margin: 0 0 16px 0;">
-                O ID da escola possui 6 caracteres no máximo (somente números).
-            </p>
-            <div style="margin-top: 20px; text-align: right;">
-                <button type="button" class="admin-btn btn-save" onclick="closeHowToFindModal()" style="width: auto; padding: 8px 24px; margin: 0; background: #4f46e5; border-color: #4f46e5; color: #ffffff; font-size: 14px;">Fechar</button>
-            </div>
-        </div>
-    </div>
-
     <!-- Modal de Alerta / Confirmação Customizado -->
     <div id="customModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(4px); z-index: 10000001; align-items: center; justify-content: center; opacity: 0; transition: opacity 0.2s ease;">
         <div class="modal-content" style="background: #ffffff; padding: 28px; border-radius: 20px; max-width: 400px; width: 90%; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04); transform: scale(0.9); transition: transform 0.2s ease; text-align: center; border: 1px solid rgba(0,0,0,0.05);">
@@ -530,6 +434,6 @@
         </div>
     </div>
 
-    <script src="admin.js?v=11"></script>
+    <script src="/admin/painel.js?v=1"></script>
 </body>
 </html>

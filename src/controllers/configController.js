@@ -86,7 +86,7 @@ async function getConfig(req, res) {
                             return res.status(403).json({
                                 success: false,
                                 error: 'ACCESS_DENIED',
-                                message: 'Não foi possível entrar. Entre em contato com o suporte. (Código CB001)'
+                                message: 'Licença inativa, não foi possível entrar. Entre em contato com o suporte. (Código CB001)'
                             });
                         }
 
@@ -94,7 +94,7 @@ async function getConfig(req, res) {
                             return res.status(403).json({
                                 success: false,
                                 error: 'ACCESS_DENIED',
-                                message: 'Não foi possível entrar. Entre em contato com o suporte. (Código CB002)'
+                                message: 'Licença local, não foi possível entrar. Entre em contato com o suporte. (Código CB002)'
                             });
                         }
 
@@ -102,7 +102,7 @@ async function getConfig(req, res) {
                             return res.status(403).json({
                                 success: false,
                                 error: 'ACCESS_DENIED',
-                                message: 'Não foi possível entrar. Entre em contato com o suporte. (Código CB003)'
+                                message: 'DKEscolar Premium inativo, não foi possível entrar. Entre em contato com o suporte. (Código CB003)'
                             });
                         }
                     }
