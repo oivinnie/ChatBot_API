@@ -88,7 +88,7 @@ async function getConfig(req, res) {
                         }
                     }
                 } catch (centralCheckErr) {
-                    console.warn('[Config] Erro ao validar situação/dkonline no banco central:', centralCheckErr.message);
+                    console.warn('[Config] Erro ao validar:', centralCheckErr.message);
                 }
             }
             const sanitizedSchool = {

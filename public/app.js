@@ -143,17 +143,82 @@ function parseMarkdown(text) {
     return html;
 }
 
-function appendMessage(sender, text, options = null, isIdentified = false, extraButtons = null) {
+function isPixCopiaECola(text) {
+    if (typeof text !== 'string') return false;
+    const clean = text.trim();
+    return /^000201/.test(clean) && /br\.gov\.bcb\.pix/i.test(clean);
+}
+
+function escapeHtmlPlain(text) {
+    return String(text || '')
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+}
+
+function copyPlainText(textToCopy) {
+    if (navigator.clipboard && window.isSecureContext && typeof navigator.clipboard.writeText === 'function') {
+        return navigator.clipboard.writeText(textToCopy);
+    }
+    return new Promise((resolve, reject) => {
+        try {
+            const ta = document.createElement('textarea');
+            ta.value = textToCopy;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.focus();
+            ta.select();
+            const ok = document.execCommand('copy');
+            document.body.removeChild(ta);
+            if (ok) resolve();
+            else reject(new Error('Falha ao copiar'));
+        } catch (err) {
+            reject(err);
+        }
+    });
+}
+
+function appendMessage(sender, text, options = null, isIdentified = false, extraButtons = null, { showActions = true, skipScroll = false } = {}) {
     const messageDiv = document.createElement('div');
     if (sender === 'blocked-bot') {
         messageDiv.classList.add('message', 'bot', 'blocked-bot');
     } else {
         messageDiv.classList.add('message', sender);
     }
-    messageDiv.innerHTML = parseMarkdown(text);
+
+    const rawTrimmed = typeof text === 'string' ? text.trim() : '';
+    if (sender === 'bot' && isPixCopiaECola(rawTrimmed)) {
+        const codeBlock = document.createElement('div');
+        codeBlock.style.fontFamily = 'monospace';
+        codeBlock.style.fontSize = '13px';
+        codeBlock.style.wordBreak = 'break-all';
+        codeBlock.style.userSelect = 'all';
+        codeBlock.textContent = rawTrimmed;
+        messageDiv.appendChild(codeBlock);
+
+        const copyWrap = document.createElement('div');
+        copyWrap.style.marginTop = '10px';
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'option-btn';
+        copyBtn.innerHTML = '📋 Copiar código PIX';
+        copyBtn.onclick = () => {
+            copyPlainText(rawTrimmed).then(() => {
+                copyBtn.innerHTML = '✅ Código PIX copiado!';
+                setTimeout(() => {
+                    copyBtn.innerHTML = '📋 Copiar código PIX';
+                }, 2000);
+            }).catch(() => {});
+        };
+        copyWrap.appendChild(copyBtn);
+        messageDiv.appendChild(copyWrap);
+    } else {
+        messageDiv.innerHTML = parseMarkdown(text);
+    }
     
-    // Adiciona botões interativos se for a saudação inicial ou incluir opções
-    if (sender === 'bot') {
+    // Adiciona botões interativos se for a saudação inicial ou incluir opções (apenas no último bloco)
+    if (sender === 'bot' && showActions) {
         const optionsDiv = document.createElement('div');
         optionsDiv.classList.add('options-container');
         
@@ -191,9 +256,37 @@ function appendMessage(sender, text, options = null, isIdentified = false, extra
     }
     
     chatLog.appendChild(messageDiv);
-    setTimeout(() => {
-        chatLog.scrollTop = messageDiv.offsetTop - chatLog.offsetTop;
-    }, 50);
+    if (!skipScroll) {
+        setTimeout(() => {
+            chatLog.scrollTop = messageDiv.offsetTop - chatLog.offsetTop;
+        }, 50);
+    }
+    return messageDiv;
+}
+
+function appendBotPayload(data) {
+    if (Array.isArray(data.messages) && data.messages.length > 1) {
+        let firstBubble = null;
+        data.messages.forEach((part, idx) => {
+            const isLast = idx === data.messages.length - 1;
+            const el = appendMessage(
+                'bot',
+                part,
+                isLast ? data.options : null,
+                data.isIdentified,
+                isLast ? data.extraButtons : null,
+                { showActions: isLast, skipScroll: true }
+            );
+            if (idx === 0) firstBubble = el;
+        });
+        if (firstBubble) {
+            setTimeout(() => {
+                chatLog.scrollTop = firstBubble.offsetTop - chatLog.offsetTop;
+            }, 50);
+        }
+        return;
+    }
+    appendMessage('bot', data.response, data.options, data.isIdentified, data.extraButtons);
 }
 
 // Mostra o indicador de digitação do Bot
@@ -271,7 +364,7 @@ async function sendMessage(textToSend = null) {
             return;
         }
         if (data.response) {
-            appendMessage('bot', data.response, data.options, data.isIdentified, data.extraButtons);
+            appendBotPayload(data);
         } else {
             appendMessage('bot', 'Desculpe, recebi uma resposta vazia do servidor.');
         }
@@ -429,7 +522,7 @@ async function initChat() {
             return;
         }
         if (data.response) {
-            appendMessage('bot', data.response, data.options, data.isIdentified, data.extraButtons);
+            appendBotPayload(data);
         }
     } catch (err) {
         removeTypingIndicator();

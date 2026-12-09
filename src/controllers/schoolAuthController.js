@@ -13,7 +13,7 @@ const SCHOOL_ACCESS_ERRORS = {
     INVALID_DOC: 'CPF/CNPJ incorreto. Preencha como está no menu "Configurações -> Dados da Empresa" do DKSoft. \n\nSe tiver dúvidas, entre em contato com o suporte.',
     CB001: 'Licença inativa, não foi possível entrar. Entre em contato com o suporte. (Código CB001)',
     CB002: 'Licença local, não foi possível entrar. Entre em contato com o suporte. (Código CB002)',
-    CB003: 'DKEscolar Premium inativo, não foi possível entrar. Entre em contato com o suporte. (Código CB003)'
+    CB003: 'DK WhatsApp, não foi possível entrar. Entre em contato com o suporte. (Código CB003)'
 };
 
 function stripMask(value) {
@@ -28,8 +28,8 @@ function getClientLicenseError(client) {
         return SCHOOL_ACCESS_ERRORS.CB001;
     }
 
-    const dkonline = (client.dkonline || '').toString().trim().toUpperCase();
-    if (dkonline !== 'S') {
+    const dkzapStatus = (client.dkzap_status || '').toString().trim();
+    if (dkzapStatus.toLowerCase() !== 'ativo') {
         return SCHOOL_ACCESS_ERRORS.CB002;
     }
 
@@ -56,7 +56,7 @@ async function validateSchoolCentral(id_atendimento, docInput) {
     }
 
     const situacao = (client.situacao || '').toString().trim().toUpperCase();
-    const dkonline = (client.dkonline || '').toString().trim().toUpperCase();
+    const dkzap_status = (client.dkzap_status || '').toString().trim();
     const dkapp = (client.dkapp || '').toString().trim().toUpperCase();
 
     const matchedClient = cleanInputDoc
@@ -73,7 +73,7 @@ async function validateSchoolCentral(id_atendimento, docInput) {
         id_atendimento: matchedClient.id_cliente,
         cnpj: matchedClient.cnpj ? matchedClient.cnpj.toString().trim() : cleanInputDoc,
         situacao,
-        dkonline,
+        dkzap_status,
         dkapp
     };
 }

@@ -10,6 +10,7 @@
     color-scheme: light only;
     --bg-color: #e8edff;
     --bg-overlay: rgba(232, 237, 255, 0.28);
+    --page-bg-blur: 6px;
     --accent-glow-1: rgba(79, 70, 229, 0.12);
     --accent-glow-2: rgba(124, 58, 237, 0.10);
     --chat-bg-color: #f5f6ff;
@@ -75,7 +76,7 @@ body.chat-page:not(.iframe-mode) {
 body.chat-page:not(.iframe-mode)::before {
     content: '';
     position: fixed;
-    inset: 0;
+    inset: -16px;
     z-index: -1;
     pointer-events: none;
     background-color: var(--bg-color);
@@ -88,6 +89,7 @@ body.chat-page:not(.iframe-mode)::before {
     background-position: center, center, center, center;
     background-repeat: no-repeat, no-repeat, no-repeat, no-repeat;
     background-blend-mode: normal, normal, normal, multiply;
+    filter: blur(var(--page-bg-blur, 6px));
 }
 
 /* Fundo da janela do chat (cor da escola bem clarinha + doodles.png com baixa opacidade) */
@@ -241,6 +243,7 @@ body.chat-page .message.bot {
     animation: fadeIn 0.3s ease-out forwards;
     position: relative;
     word-wrap: break-word;
+    overflow-wrap: anywhere;
 }
 
 @keyframes fadeIn {

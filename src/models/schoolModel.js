@@ -1104,7 +1104,7 @@ async function isTokenUsedElsewhere(cleanToken, principalId) {
 async function findCentralClientsById(idAtendimento) {
     const dkPool = getDksoftPool();
     const [rows] = await dkPool.execute(
-        'SELECT id_cliente, nome, cnpj, situacao, dkonline, dkapp FROM TCLIENTES WHERE id_cliente = ?',
+        'SELECT id_cliente, nome, cnpj, situacao, dkonline, dkzap_status, dkapp FROM TCLIENTES WHERE id_cliente = ?',
         [idAtendimento]
     );
     return rows;

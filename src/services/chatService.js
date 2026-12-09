@@ -412,16 +412,28 @@ async function processBoleto(hash, session, studentId, studentName) {
             const valor = formatCurrency(row.valor);
             const historico = row.historico ? row.historico.toString().trim() : 'Mensalidade';
             const link = row.pj_link ? row.pj_link.toString().trim() : '';
+            const pixQrCode = (row.qrcode !== null && row.qrcode !== undefined)
+                ? row.qrcode.toString().trim()
+                : '';
 
             let itemText = `📄 **${contrato}${pacote}**\n`;
             itemText += `${index + 1} - **${historico}**\n`;
             itemText += `   📅 Vencimento: ${vencimento}\n`;
             itemText += `   💰 Valor: ${valor}\n`;
-            itemText += link
-                ? `   🔗 [Clique aqui para abrir o boleto / pagar via PIX](${link})\n`
-                : `   📞 Entre em contato com a secretaria da escola para mais informações\n`;
+            if (link) {
+                itemText += `   🔗 [Clique aqui para abrir o boleto / pagar via PIX](${link})\n`;
+            } else if (!pixQrCode) {
+                itemText += `   📞 Entre em contato com a secretaria da escola para mais informações\n`;
+            }
+            if (pixQrCode) {
+                itemText += `   💠 PIX Copia e Cola na mensagem abaixo 👇\n`;
+            }
 
             messageParts.push(itemText.trim());
+
+            if (pixQrCode) {
+                messageParts.push(pixQrCode);
+            }
         });
 
         messageParts.push('Se precisar de algo mais, escolha outra opção ou digite **Sair**.');
@@ -988,13 +1000,20 @@ function finalizeResponsePayload(data, step, isWhatsApp) {
     const isNoFooterStep = NO_FOOTER_STEPS.includes(step);
 
     if (Array.isArray(data.response)) {
+        const parts = data.response.filter(part => typeof part === 'string' && part.trim() !== '');
         if (isWhatsApp) {
-            if (!isNoFooterStep && data.response[0] && !/\bmenu\b/i.test(data.response[0])) {
-                data.response[0] = `${data.response[0].trim()}\n\n💡 *Digite "menu" a qualquer momento para voltar ao menu principal.*`;
+            if (!isNoFooterStep && parts[0] && !/\bmenu\b/i.test(parts[0])) {
+                parts[0] = `${parts[0].trim()}\n\n💡 *Digite "menu" a qualquer momento para voltar ao menu principal.*`;
             }
+            data.response = parts;
         } else {
-            data.response = data.response.join('\n\n');
+            if (!isNoFooterStep && parts.length > 0 && !/\bmenu\b/i.test(parts[parts.length - 1])) {
+                parts[parts.length - 1] = `${parts[parts.length - 1].trim()}\n\n💡 *Digite "menu" a qualquer momento para voltar ao menu principal.*`;
+            }
+            data.messages = parts;
+            data.response = parts.join('\n\n');
         }
+        return data;
     }
 
     if (typeof data.response === 'string' && data.response.trim()) {
