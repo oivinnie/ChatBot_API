@@ -89,18 +89,23 @@ const userInput = document.getElementById('userInput');
 const sendBtn = document.getElementById('sendBtn');
 const demoWidgetLauncher = document.getElementById('demoWidgetLauncher');
 const demoWidgetBubble = document.getElementById('demoWidgetBubble');
+const collapseDemoInfoBtn = document.getElementById('collapseDemoInfoBtn');
+const expandDemoInfoBtn = document.getElementById('expandDemoInfoBtn');
 
 let isDemoMode = !isIframeMode && (!hash || hash === 'demo');
 let isDemoChatOpen = true;
+let isDemoInfoCollapsed = false;
 let currentBotEmoji = '🤖';
 
 function syncDemoWidgetUI() {
     document.body.classList.toggle('demo-mode', isDemoMode);
     if (!isDemoMode) {
         document.body.classList.remove('demo-chat-collapsed');
+        document.body.classList.remove('demo-info-collapsed');
         return;
     }
     document.body.classList.toggle('demo-chat-collapsed', !isDemoChatOpen);
+    document.body.classList.toggle('demo-info-collapsed', isDemoInfoCollapsed);
     if (demoWidgetLauncher) {
         demoWidgetLauncher.textContent = isDemoChatOpen ? '✕' : currentBotEmoji;
         const label = isDemoChatOpen ? 'Recolher chat' : 'Reabrir chat';
@@ -553,6 +558,20 @@ if (demoWidgetLauncher) {
     demoWidgetLauncher.addEventListener('click', () => {
         if (!isDemoMode) return;
         isDemoChatOpen = !isDemoChatOpen;
+        syncDemoWidgetUI();
+    });
+}
+if (collapseDemoInfoBtn) {
+    collapseDemoInfoBtn.addEventListener('click', () => {
+        if (!isDemoMode) return;
+        isDemoInfoCollapsed = true;
+        syncDemoWidgetUI();
+    });
+}
+if (expandDemoInfoBtn) {
+    expandDemoInfoBtn.addEventListener('click', () => {
+        if (!isDemoMode) return;
+        isDemoInfoCollapsed = false;
         syncDemoWidgetUI();
     });
 }

@@ -119,6 +119,17 @@ const cancelSelectPrincipalBtn = document.getElementById('cancelSelectPrincipalB
 const closeSelectPrincipalModalX = document.getElementById('closeSelectPrincipalModalX');
 const confirmSelectPrincipalBtn = document.getElementById('confirmSelectPrincipalBtn');
 
+// DOM Elements - Franchise Name Modal (ao adicionar 2ª escola)
+const franchiseNameModal = document.getElementById('franchiseNameModal');
+const franchiseNameModalDesc = document.getElementById('franchiseNameModalDesc');
+const franchiseNameModalForm = document.getElementById('franchiseNameModalForm');
+const modalFranchiseNameInput = document.getElementById('modalFranchiseNameInput');
+const modalFranchiseCharCount = document.getElementById('modalFranchiseCharCount');
+const modalFranchiseNameError = document.getElementById('modalFranchiseNameError');
+const closeFranchiseNameModalX = document.getElementById('closeFranchiseNameModalX');
+const franchiseModalAddMoreBtn = document.getElementById('franchiseModalAddMoreBtn');
+const confirmFranchiseNameBtn = document.getElementById('confirmFranchiseNameBtn');
+
 // Estado em memória das escolas gerenciadas
 let schoolsData = [];
 let primarySchoolInfo = { id_atendimento: '', nome_fantasia: '', cnpj: '' };
@@ -154,6 +165,10 @@ function maskToken(token) {
 function isAutoDksoftLink(url) {
     const clean = (url || '').toString().trim();
     return !clean || clean.startsWith('https://appdksoft.com.br/leads/');
+}
+
+function isFormDirty() {
+    return Boolean(unsavedChangesBadge && unsavedChangesBadge.classList.contains('visible'));
 }
 
 function markDirty(isDirty = true) {
@@ -299,22 +314,273 @@ function updateHeaderTitle() {
     }
 }
 
-function setAccordionCardExpanded(cardEl, expanded) {
+// --- ACORDEÃO EXCLUSIVO (1 CARD POR VEZ), BLOQUEIO SEM ESCOLA & ASSISTENTE PASSO A PASSO ---
+const configSectionEl = document.getElementById('configSection');
+const cardSchools = document.getElementById('accordionCardSchools');
+const cardAppearance = document.getElementById('accordionCardAppearance');
+const cardWidget = document.getElementById('accordionCardWidget');
+const cardWhatsApp = document.getElementById('accordionCardWhatsApp');
+const orderedAccordionCards = [cardSchools, cardAppearance, cardWidget, cardWhatsApp].filter(Boolean);
+
+const wizardCalloutBar = document.getElementById('wizardCalloutBar');
+const wizardActiveBar = document.getElementById('wizardActiveBar');
+const wizardStepInstruction = document.getElementById('wizardStepInstruction');
+const startWizardBtn = document.getElementById('startWizardBtn');
+const stopWizardBtn = document.getElementById('stopWizardBtn');
+const wizardStep1FooterHint = document.getElementById('wizardStep1FooterHint');
+const wizardNextStep1Btn = document.getElementById('wizardNextStep1Btn');
+const wizardPrevStep2Btn = document.getElementById('wizardPrevStep2Btn');
+const wizardNextStep2Btn = document.getElementById('wizardNextStep2Btn');
+const wizardPrevStep3Btn = document.getElementById('wizardPrevStep3Btn');
+const wizardNextStep3Btn = document.getElementById('wizardNextStep3Btn');
+const wizardPrevStep4Btn = document.getElementById('wizardPrevStep4Btn');
+const wizardFinishBtn = document.getElementById('wizardFinishBtn');
+
+const WIZARD_STEP_INSTRUCTIONS = {
+    1: 'Etapa 1 de 4: Adicione o DK-TOKEN da sua escola (ou unidades da franquia) para conectar ao DKSoft.',
+    2: 'Etapa 2 de 4: Escolha o tema de cores, o ícone do assistente e quais serviços ficarão disponíveis no menu.',
+    3: 'Etapa 3 de 4: Personalize o botão flutuante do site e copie as instruções para o desenvolvedor.',
+    4: 'Etapa 4 de 4: Conecte o WhatsApp da escola para ativar o autoatendimento automático.'
+};
+
+const wizardState = {
+    active: false,
+    currentStep: 1,
+    completedSteps: new Set(),
+    initializedOnce: false
+};
+
+function setAccordionCardExpanded(cardEl, expanded, { scrollIntoView = false } = {}) {
     if (!cardEl) return;
     const isExpanded = Boolean(expanded);
+
+    if (isExpanded && cardEl.classList.contains('is-locked')) {
+        return;
+    }
+
+    if (isExpanded) {
+        orderedAccordionCards.forEach((otherCard) => {
+            if (otherCard && otherCard !== cardEl) {
+                otherCard.classList.remove('expanded');
+                const otherTrigger = otherCard.querySelector('.admin-accordion-trigger');
+                if (otherTrigger) {
+                    otherTrigger.setAttribute('aria-expanded', 'false');
+                }
+            }
+        });
+    }
+
     cardEl.classList.toggle('expanded', isExpanded);
     const trigger = cardEl.querySelector('.admin-accordion-trigger');
     if (trigger) {
         trigger.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
     }
+
+    if (isExpanded && scrollIntoView) {
+        setTimeout(() => {
+            cardEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }, 80);
+    }
 }
 
-document.querySelectorAll('[data-accordion-card]').forEach((cardEl) => {
+function renderWizardState() {
+    const hasSchools = Array.isArray(schoolsData) && schoolsData.length > 0;
+
+    if (configSectionEl) {
+        configSectionEl.classList.toggle('wizard-mode-active', wizardState.active);
+    }
+    if (wizardCalloutBar) {
+        wizardCalloutBar.style.display = (!wizardState.active && hasSchools) ? 'flex' : 'none';
+    }
+    if (wizardActiveBar) {
+        wizardActiveBar.style.display = wizardState.active ? 'flex' : 'none';
+    }
+    if (stopWizardBtn) {
+        stopWizardBtn.style.display = hasSchools ? 'inline-flex' : 'none';
+    }
+    if (wizardStepInstruction) {
+        wizardStepInstruction.textContent = WIZARD_STEP_INSTRUCTIONS[wizardState.currentStep] || WIZARD_STEP_INSTRUCTIONS[1];
+    }
+
+    document.querySelectorAll('.wizard-step-chip[data-wizard-step]').forEach((chip) => {
+        const step = Number(chip.dataset.wizardStep);
+        const isCurrent = wizardState.active && step === wizardState.currentStep;
+        const isDone = wizardState.completedSteps.has(step) && !isCurrent;
+        chip.classList.toggle('is-active', isCurrent);
+        chip.classList.toggle('is-done', isDone);
+        chip.disabled = !hasSchools && step > 1;
+    });
+
+    orderedAccordionCards.forEach((card, idx) => {
+        if (!card) return;
+        const step = idx + 1;
+        const isCurrent = wizardState.active && step === wizardState.currentStep;
+        const isDone = wizardState.active && wizardState.completedSteps.has(step) && !isCurrent;
+
+        card.classList.toggle('wizard-active-card', isCurrent);
+        card.classList.toggle('wizard-done-card', isDone);
+
+        const pill = card.querySelector('.wizard-card-pill');
+        if (pill) {
+            if (!wizardState.active) {
+                pill.style.display = 'none';
+            } else if (isCurrent) {
+                pill.className = 'wizard-card-pill is-active';
+                pill.textContent = `✨ Etapa ${step} de 4`;
+                pill.style.display = 'inline-flex';
+            } else if (isDone) {
+                pill.className = 'wizard-card-pill is-done';
+                pill.textContent = '✅ Concluído';
+                pill.style.display = 'inline-flex';
+            } else {
+                pill.style.display = 'none';
+            }
+        }
+    });
+
+    if (wizardNextStep1Btn) {
+        wizardNextStep1Btn.disabled = !hasSchools;
+    }
+    if (wizardStep1FooterHint) {
+        if (!hasSchools) {
+            wizardStep1FooterHint.textContent = 'Adicione ao menos 1 escola com o DK-TOKEN para liberar a próxima etapa.';
+        } else if (schoolsData.length >= 2) {
+            wizardStep1FooterHint.textContent = 'Confira o Nome da Franquia e avance para configurar a aparência e o menu.';
+        } else {
+            wizardStep1FooterHint.textContent = 'Escola vinculada! Adicione outras unidades (caso seja franquia) ou avance.';
+        }
+    }
+}
+
+function goToWizardStep(stepNumber, { scroll = true } = {}) {
+    const hasSchools = Array.isArray(schoolsData) && schoolsData.length > 0;
+    const safeStep = (!hasSchools && stepNumber > 1) ? 1 : Math.min(4, Math.max(1, Number(stepNumber) || 1));
+
+    wizardState.active = true;
+    wizardState.currentStep = safeStep;
+    const targetCard = orderedAccordionCards[safeStep - 1];
+    if (targetCard) {
+        setAccordionCardExpanded(targetCard, true, { scrollIntoView: scroll });
+    }
+    renderWizardState();
+}
+
+function startWizard(initialStep = 1) {
+    wizardState.active = true;
+    wizardState.completedSteps.clear();
+    const hasSchools = Array.isArray(schoolsData) && schoolsData.length > 0;
+    const safeStep = (!hasSchools && initialStep > 1) ? 1 : initialStep;
+    for (let i = 1; i < safeStep; i++) {
+        wizardState.completedSteps.add(i);
+    }
+    goToWizardStep(safeStep, { scroll: true });
+}
+
+function stopWizard({ collapseAll = false } = {}) {
+    const hasSchools = Array.isArray(schoolsData) && schoolsData.length > 0;
+    if (!hasSchools) {
+        goToWizardStep(1, { scroll: false });
+        return;
+    }
+    wizardState.active = false;
+    if (collapseAll) {
+        orderedAccordionCards.forEach(c => setAccordionCardExpanded(c, false));
+    }
+    renderWizardState();
+}
+
+function syncSchoolsLockState({ isInitialLoad = false } = {}) {
+    const hasSchools = Array.isArray(schoolsData) && schoolsData.length > 0;
+    const dependentCards = [cardAppearance, cardWidget, cardWhatsApp].filter(Boolean);
+
+    dependentCards.forEach((card) => {
+        card.classList.toggle('is-locked', !hasSchools);
+        const trigger = card.querySelector('.admin-accordion-trigger');
+        if (trigger) {
+            trigger.setAttribute('aria-disabled', hasSchools ? 'false' : 'true');
+        }
+        const lockBadge = card.querySelector('.card-lock-badge');
+        if (lockBadge) {
+            lockBadge.style.display = hasSchools ? 'none' : 'inline-flex';
+        }
+        if (!hasSchools) {
+            setAccordionCardExpanded(card, false);
+        }
+    });
+
+    if (!hasSchools) {
+        wizardState.active = true;
+        wizardState.currentStep = 1;
+        wizardState.completedSteps.clear();
+        setAccordionCardExpanded(cardSchools, true);
+    } else if (isInitialLoad && !wizardState.initializedOnce) {
+        // Escola já configurada: inicia com cards recolhidos e barra discreta para ativar o assistente se desejar
+        wizardState.active = false;
+        orderedAccordionCards.forEach(c => setAccordionCardExpanded(c, false));
+    }
+
+    if (isInitialLoad) {
+        wizardState.initializedOnce = true;
+    }
+    renderWizardState();
+}
+
+orderedAccordionCards.forEach((cardEl) => {
     const trigger = cardEl.querySelector('.admin-accordion-trigger');
     if (!trigger) return;
     trigger.addEventListener('click', () => {
+        const hasSchools = Array.isArray(schoolsData) && schoolsData.length > 0;
+        if (cardEl.classList.contains('is-locked')) {
+            cardEl.classList.remove('card-locked-shake');
+            void cardEl.offsetWidth;
+            cardEl.classList.add('card-locked-shake');
+            setTimeout(() => cardEl.classList.remove('card-locked-shake'), 450);
+            setAccordionCardExpanded(cardSchools, true, { scrollIntoView: true });
+            if (addSchoolBtn) {
+                setTimeout(() => addSchoolBtn.focus(), 220);
+            }
+            return;
+        }
+
+        // Se ainda não há nenhuma escola cadastrada, mantém o Card 1 sempre expandido
+        if (!hasSchools && cardEl === cardSchools && cardEl.classList.contains('expanded')) {
+            return;
+        }
+
         const nextState = !cardEl.classList.contains('expanded');
         setAccordionCardExpanded(cardEl, nextState);
+
+        if (wizardState.active && nextState) {
+            const clickedStep = Number(cardEl.dataset.stepIndex) || 1;
+            wizardState.currentStep = clickedStep;
+            renderWizardState();
+        }
+    });
+});
+
+if (wizardCalloutBar) {
+    wizardCalloutBar.addEventListener('click', () => startWizard(1));
+    wizardCalloutBar.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            startWizard(1);
+        }
+    });
+}
+if (startWizardBtn) {
+    startWizardBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        startWizard(1);
+    });
+}
+if (stopWizardBtn) {
+    stopWizardBtn.addEventListener('click', () => stopWizard({ collapseAll: false }));
+}
+document.querySelectorAll('.wizard-step-chip[data-wizard-step]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+        const targetStep = Number(chip.dataset.wizardStep) || 1;
+        if (chip.disabled) return;
+        goToWizardStep(targetStep, { scroll: true });
     });
 });
 
@@ -362,7 +628,12 @@ function renderSchoolsSection(options = {}) {
             franchiseNameGroup.style.display = 'flex';
             const serverName = options.nome_franquia !== undefined ? options.nome_franquia : null;
             const suggested = options.suggested_nome_franquia || suggestTwoWords(schoolsData);
-            if (!franchiseNameInput.value.trim()) {
+            if (suggested) {
+                franchiseNameInput.placeholder = `Ex: ${suggested}`;
+            }
+            if (options.clearFranchiseNameInput) {
+                franchiseNameInput.value = '';
+            } else if (!franchiseNameInput.value.trim()) {
                 franchiseNameInput.value = (serverName && serverName.trim()) || suggested;
             }
         } else {
@@ -374,6 +645,7 @@ function renderSchoolsSection(options = {}) {
     renderCollapsedSchoolIds();
     renderSchoolsListOnly();
     updateHeaderTitle();
+    syncSchoolsLockState({ isInitialLoad: Boolean(options.isInitialLoad) });
 }
 
 function applySchoolHealthToCard(card, health) {
@@ -702,7 +974,8 @@ async function loadConfig() {
         }
         renderSchoolsSection({
             nome_franquia: config.nome_franquia,
-            suggested_nome_franquia: config.suggested_nome_franquia
+            suggested_nome_franquia: config.suggested_nome_franquia,
+            isInitialLoad: true
         });
 
         if (themeSelect) themeSelect.value = config.theme || 'indigo';
@@ -844,6 +1117,7 @@ async function handleAddSchool() {
             return;
         }
 
+        const prevCount = schoolsData.length;
         const prevIds = new Set(schoolsData.map(s => String(s.id)));
         mergeServerSchoolsPreservingEdits(data.schools);
         schoolsData.forEach(s => {
@@ -851,14 +1125,47 @@ async function handleAddSchool() {
                 schoolHealthState.set(String(s.id), { status: 'valid', message: 'Conexão e token válidos.' });
             }
         });
+        const becameFranchise = prevCount < 2 && schoolsData.length >= 2;
         schoolFilterQuery = '';
         if (schoolSearchInput) schoolSearchInput.value = '';
         closeAddSchoolModal();
         renderSchoolsSection({
             nome_franquia: data.nome_franquia,
-            suggested_nome_franquia: data.suggested_nome_franquia
+            suggested_nome_franquia: data.suggested_nome_franquia,
+            clearFranchiseNameInput: becameFranchise
         });
-        showAlert('success', data.message || 'Escola validada e adicionada com sucesso!');
+
+        if (becameFranchise) {
+            markDirty(true);
+            openFranchiseNameModal({
+                addedMessage: data.message,
+                suggestedName: data.suggested_nome_franquia || suggestTwoWords(schoolsData)
+            });
+            return;
+        }
+
+        if (wizardState.active && wizardState.currentStep === 1) {
+            showCustomModal({
+                title: 'Escola Adicionada!',
+                message: `${data.message || 'Escola validada e adicionada com sucesso!'}<br><br>Deseja avançar agora para configurar a <strong>Aparência e Opções do Chat</strong> ou adicionar outra unidade (franquia)?`,
+                icon: '🎉',
+                isConfirm: true,
+                confirmText: 'Avançar para Etapa 2 →',
+                cancelText: '+ Adicionar outra unidade',
+                confirmBg: '#4f46e5',
+                confirmBorder: '#4f46e5',
+                onConfirm: () => {
+                    if (schoolsData.length >= 2 && franchiseNameInput && !franchiseNameInput.value.trim()) {
+                        franchiseNameInput.focus();
+                        return;
+                    }
+                    wizardState.completedSteps.add(1);
+                    goToWizardStep(2, { scroll: true });
+                }
+            });
+        } else {
+            showAlert('success', data.message || 'Escola validada e adicionada com sucesso!');
+        }
     } catch (err) {
         console.error('Erro ao adicionar escola:', err);
         if (confirmAddSchoolBtn) {
@@ -1069,27 +1376,28 @@ function setButtonsState(disabled, textSave = '💾 Salvar Configurações') {
 }
 
 // Salva as configurações no banco central
-async function saveConfig() {
-    if (!hash) return;
+async function saveConfig({ silentSuccess = false } = {}) {
+    if (!hash) return false;
     
     if (!showFinanceiro.checked && !showBoletim.checked && !showValidador.checked && !showPortalAluno.checked && !showInteressados.checked) {
+        setAccordionCardExpanded(cardAppearance, true, { scrollIntoView: true });
         showAlert('error', 'Selecione pelo menos uma opção para ser exibida no chatbot.');
-        return;
+        return false;
     }
 
     if (schoolsData.length >= 2 && franchiseNameInput) {
         const trimmedName = franchiseNameInput.value.trim();
         if (!trimmedName) {
-            setAccordionCardExpanded(franchiseNameInput.closest('[data-accordion-card]'), true);
+            setAccordionCardExpanded(franchiseNameInput.closest('[data-accordion-card]'), true, { scrollIntoView: true });
             showAlert('error', 'Preencha o Nome da Franquia para exibir no chatbot.');
             franchiseNameInput.focus();
-            return;
+            return false;
         }
         if (trimmedName.length > 20) {
-            setAccordionCardExpanded(franchiseNameInput.closest('[data-accordion-card]'), true);
+            setAccordionCardExpanded(franchiseNameInput.closest('[data-accordion-card]'), true, { scrollIntoView: true });
             showAlert('error', 'O Nome da Franquia deve ter no máximo 20 caracteres.');
             franchiseNameInput.focus();
-            return;
+            return false;
         }
     }
 
@@ -1127,7 +1435,7 @@ async function saveConfig() {
         });
         if (handleAuthFailure(response)) {
             setButtonsState(false, '💾 Salvar Configurações');
-            return;
+            return false;
         }
         
         const data = await response.json();
@@ -1142,19 +1450,113 @@ async function saveConfig() {
                 });
             }
             markDirty(false);
-            showAlert('success', 'Configurações salvas com sucesso!');
+            if (!silentSuccess) {
+                if (wizardState.active && wizardState.currentStep < 4 && schoolsData.length > 0) {
+                    const finishedStep = wizardState.currentStep;
+                    const nextStep = finishedStep + 1;
+                    showCustomModal({
+                        title: 'Configurações Salvas',
+                        message: 'Configurações salvas com sucesso!',
+                        icon: '🎉',
+                        confirmText: `Continuar para Etapa ${nextStep} →`,
+                        onConfirm: () => {
+                            wizardState.completedSteps.add(finishedStep);
+                            goToWizardStep(nextStep, { scroll: true });
+                        }
+                    });
+                } else {
+                    showAlert('success', 'Configurações salvas com sucesso!');
+                }
+            }
+            return true;
         } else {
             showAlert('error', `Falha ao salvar: ${data.error || 'Erro desconhecido.'}`);
+            return false;
         }
     } catch (err) {
         setButtonsState(false, '💾 Salvar Configurações');
         console.error('Erro ao salvar configuracoes:', err);
         showAlert('error', 'Ocorreu um erro ao tentar enviar as configurações. Tente novamente.');
+        return false;
     }
 }
 
 // Event Listeners - Config Section
-if (saveBtn) saveBtn.addEventListener('click', saveConfig);
+if (saveBtn) saveBtn.addEventListener('click', () => saveConfig());
+
+// Botões de avanço/retorno do Assistente dentro de cada Card
+if (wizardNextStep1Btn) {
+    wizardNextStep1Btn.addEventListener('click', async () => {
+        if (!schoolsData || schoolsData.length === 0) {
+            showAlert('error', 'Adicione ao menos uma escola com o DK-TOKEN antes de avançar.');
+            return;
+        }
+        if (schoolsData.length >= 2 && franchiseNameInput && !franchiseNameInput.value.trim()) {
+            showAlert('error', 'Preencha o Nome da Franquia para avançar.');
+            franchiseNameInput.focus();
+            return;
+        }
+        if (isFormDirty()) {
+            const ok = await saveConfig({ silentSuccess: true });
+            if (!ok) return;
+        }
+        wizardState.completedSteps.add(1);
+        goToWizardStep(2, { scroll: true });
+    });
+}
+if (wizardPrevStep2Btn) {
+    wizardPrevStep2Btn.addEventListener('click', () => goToWizardStep(1, { scroll: true }));
+}
+if (wizardNextStep2Btn) {
+    wizardNextStep2Btn.addEventListener('click', async () => {
+        const prevLabel = wizardNextStep2Btn.textContent;
+        wizardNextStep2Btn.disabled = true;
+        wizardNextStep2Btn.textContent = 'Salvando...';
+        const ok = await saveConfig({ silentSuccess: true });
+        wizardNextStep2Btn.disabled = false;
+        wizardNextStep2Btn.textContent = prevLabel;
+        if (!ok) return;
+        wizardState.completedSteps.add(2);
+        goToWizardStep(3, { scroll: true });
+    });
+}
+if (wizardPrevStep3Btn) {
+    wizardPrevStep3Btn.addEventListener('click', () => goToWizardStep(2, { scroll: true }));
+}
+if (wizardNextStep3Btn) {
+    wizardNextStep3Btn.addEventListener('click', async () => {
+        if (isFormDirty()) {
+            const prevLabel = wizardNextStep3Btn.textContent;
+            wizardNextStep3Btn.disabled = true;
+            wizardNextStep3Btn.textContent = 'Salvando...';
+            const ok = await saveConfig({ silentSuccess: true });
+            wizardNextStep3Btn.disabled = false;
+            wizardNextStep3Btn.textContent = prevLabel;
+            if (!ok) return;
+        }
+        wizardState.completedSteps.add(3);
+        goToWizardStep(4, { scroll: true });
+    });
+}
+if (wizardPrevStep4Btn) {
+    wizardPrevStep4Btn.addEventListener('click', () => goToWizardStep(3, { scroll: true }));
+}
+if (wizardFinishBtn) {
+    wizardFinishBtn.addEventListener('click', async () => {
+        if (isFormDirty()) {
+            const ok = await saveConfig({ silentSuccess: true });
+            if (!ok) return;
+        }
+        wizardState.completedSteps.add(4);
+        stopWizard({ collapseAll: true });
+        showCustomModal({
+            title: 'Configuração Concluída!',
+            message: 'Tudo pronto! Seu DKChatBot está configurado. Você pode clicar em qualquer seção sempre que quiser fazer ajustes.',
+            icon: '🎉',
+            confirmText: 'Concluir'
+        });
+    });
+}
 if (logoutSchoolBtn) logoutSchoolBtn.addEventListener('click', logoutSchool);
 if (schoolSearchInput) {
     schoolSearchInput.addEventListener('input', (e) => {
@@ -1183,8 +1585,152 @@ if (addSchoolForm) {
 }
 if (franchiseNameInput) {
     franchiseNameInput.addEventListener('input', () => {
+        if (modalFranchiseNameInput && modalFranchiseNameInput.value !== franchiseNameInput.value) {
+            modalFranchiseNameInput.value = franchiseNameInput.value.slice(0, 20);
+            if (modalFranchiseCharCount) {
+                modalFranchiseCharCount.textContent = `${modalFranchiseNameInput.value.length}/20`;
+            }
+        }
         updateHeaderTitle();
         markDirty(true);
+    });
+}
+
+function openFranchiseNameModal({ addedMessage = '', suggestedName = '' } = {}) {
+    if (!franchiseNameModal) return;
+
+    setAccordionCardExpanded(cardSchools, true, { scrollIntoView: false });
+    if (franchiseNameGroup) {
+        franchiseNameGroup.classList.add('is-live-syncing');
+    }
+
+    if (franchiseNameModalDesc) {
+        const prefix = addedMessage ? `${escapeHtml(addedMessage)}<br><br>` : '';
+        franchiseNameModalDesc.innerHTML = `${prefix}Com 2 ou mais unidades, o <strong>Modo Franquia</strong> fica ativo. Informe abaixo o <strong>Nome da Franquia</strong> que aparecerá no título do chat e na saudação aos alunos:`;
+    }
+
+    const currentVal = (franchiseNameInput ? franchiseNameInput.value : '').trim().slice(0, 20);
+    if (modalFranchiseNameInput) {
+        modalFranchiseNameInput.value = currentVal;
+        modalFranchiseNameInput.placeholder = suggestedName ? `Ex: ${suggestedName}` : 'Ex: Nome da Franquia';
+    }
+    if (modalFranchiseCharCount) {
+        modalFranchiseCharCount.textContent = `${currentVal.length}/20`;
+    }
+    if (modalFranchiseNameError) {
+        modalFranchiseNameError.style.display = 'none';
+        modalFranchiseNameError.textContent = '';
+    }
+
+    const inStep1Wizard = wizardState.active && wizardState.currentStep === 1;
+    if (franchiseModalAddMoreBtn) {
+        franchiseModalAddMoreBtn.style.display = inStep1Wizard ? 'inline-flex' : 'none';
+        franchiseModalAddMoreBtn.disabled = false;
+    }
+    if (confirmFranchiseNameBtn) {
+        confirmFranchiseNameBtn.disabled = false;
+        const span = confirmFranchiseNameBtn.querySelector('span');
+        if (span) {
+            span.textContent = inStep1Wizard ? 'Salvar e ir para Etapa 2 →' : 'Salvar Nome da Franquia';
+        }
+    }
+
+    franchiseNameModal.style.display = 'flex';
+    franchiseNameModal.offsetHeight;
+    franchiseNameModal.style.opacity = '1';
+    franchiseNameModal.querySelector('.modal-content').style.transform = 'scale(1)';
+
+    if (modalFranchiseNameInput) {
+        setTimeout(() => modalFranchiseNameInput.focus(), 60);
+    }
+}
+
+function closeFranchiseNameModal({ focusCardInputIfEmpty = false } = {}) {
+    if (!franchiseNameModal) return;
+    if (franchiseNameGroup) {
+        franchiseNameGroup.classList.remove('is-live-syncing');
+    }
+    franchiseNameModal.style.opacity = '0';
+    franchiseNameModal.querySelector('.modal-content').style.transform = 'scale(0.9)';
+    setTimeout(() => {
+        franchiseNameModal.style.display = 'none';
+        if (focusCardInputIfEmpty && franchiseNameInput && !franchiseNameInput.value.trim()) {
+            franchiseNameInput.focus();
+        }
+    }, 200);
+}
+
+async function submitFranchiseNameFromModal({ advanceWizard = false } = {}) {
+    const typed = (modalFranchiseNameInput ? modalFranchiseNameInput.value : '').trim().slice(0, 20);
+    if (!typed) {
+        if (modalFranchiseNameError) {
+            modalFranchiseNameError.textContent = 'Preencha o Nome da Franquia para continuar.';
+            modalFranchiseNameError.style.display = 'block';
+        }
+        if (modalFranchiseNameInput) modalFranchiseNameInput.focus();
+        return;
+    }
+
+    if (franchiseNameInput) {
+        franchiseNameInput.value = typed;
+    }
+    updateHeaderTitle();
+
+    const btnSpan = confirmFranchiseNameBtn ? confirmFranchiseNameBtn.querySelector('span') : null;
+    const prevBtnText = btnSpan ? btnSpan.textContent : 'Salvar Nome da Franquia';
+    if (confirmFranchiseNameBtn) confirmFranchiseNameBtn.disabled = true;
+    if (franchiseModalAddMoreBtn) franchiseModalAddMoreBtn.disabled = true;
+    if (btnSpan) btnSpan.textContent = 'Salvando...';
+
+    const saved = await saveConfig({ silentSuccess: true });
+
+    if (confirmFranchiseNameBtn) confirmFranchiseNameBtn.disabled = false;
+    if (franchiseModalAddMoreBtn) franchiseModalAddMoreBtn.disabled = false;
+    if (btnSpan) btnSpan.textContent = prevBtnText;
+
+    if (!saved) return;
+
+    closeFranchiseNameModal({ focusCardInputIfEmpty: false });
+
+    if (advanceWizard && wizardState.active) {
+        wizardState.completedSteps.add(1);
+        goToWizardStep(2, { scroll: true });
+    }
+}
+
+if (modalFranchiseNameInput) {
+    modalFranchiseNameInput.addEventListener('input', (e) => {
+        const val = e.target.value.slice(0, 20);
+        if (modalFranchiseCharCount) {
+            modalFranchiseCharCount.textContent = `${val.length}/20`;
+        }
+        if (franchiseNameInput) {
+            franchiseNameInput.value = val;
+        }
+        if (modalFranchiseNameError && val.trim()) {
+            modalFranchiseNameError.style.display = 'none';
+        }
+        updateHeaderTitle();
+        markDirty(true);
+    });
+}
+
+if (franchiseNameModalForm) {
+    franchiseNameModalForm.addEventListener('submit', () => {
+        const shouldAdvance = wizardState.active && wizardState.currentStep === 1;
+        submitFranchiseNameFromModal({ advanceWizard: shouldAdvance });
+    });
+}
+
+if (franchiseModalAddMoreBtn) {
+    franchiseModalAddMoreBtn.addEventListener('click', () => {
+        submitFranchiseNameFromModal({ advanceWizard: false });
+    });
+}
+
+if (closeFranchiseNameModalX) {
+    closeFranchiseNameModalX.addEventListener('click', () => {
+        closeFranchiseNameModal({ focusCardInputIfEmpty: true });
     });
 }
 function syncFinanceiroRulesState() {
@@ -1292,11 +1838,20 @@ function getDeveloperWidgetInstructions() {
 const copyDevInstructionsBtn = document.getElementById('copyDevInstructionsBtn');
 if (copyDevInstructionsBtn) {
     copyDevInstructionsBtn.addEventListener('click', () => {
+        if (isFormDirty()) {
+            saveConfig({ silentSuccess: true });
+        }
         copyTextToClipboard(getDeveloperWidgetInstructions()).then(() => {
+            const isStep3Wizard = wizardState.active && wizardState.currentStep === 3;
             showCustomModal({
                 title: 'Instruções Copiadas',
                 message: 'Instruções copiadas, cole na conversa com o desenvolvedor',
-                icon: '📨'
+                icon: '📨',
+                confirmText: isStep3Wizard ? 'Ir para Etapa 4 (WhatsApp) →' : 'OK',
+                onConfirm: isStep3Wizard ? () => {
+                    wizardState.completedSteps.add(3);
+                    goToWizardStep(4, { scroll: true });
+                } : undefined
             });
         }).catch(err => {
             console.error('Erro ao copiar instruções:', err);
@@ -1309,11 +1864,20 @@ if (copyDevInstructionsBtn) {
 const copyWidgetCodeBtn = document.getElementById('copyWidgetCodeBtn');
 if (copyWidgetCodeBtn) {
     copyWidgetCodeBtn.addEventListener('click', () => {
+        if (isFormDirty()) {
+            saveConfig({ silentSuccess: true });
+        }
         copyTextToClipboard(getWidgetEmbedScriptTag()).then(() => {
+            const isStep3Wizard = wizardState.active && wizardState.currentStep === 3;
             showCustomModal({
                 title: 'Código Copiado',
                 message: 'O código do widget foi copiado e está pronto para colar no código do site (antes de <code>&lt;/body&gt;</code>).',
-                icon: '✅'
+                icon: '✅',
+                confirmText: isStep3Wizard ? 'Ir para Etapa 4 (WhatsApp) →' : 'OK',
+                onConfirm: isStep3Wizard ? () => {
+                    wizardState.completedSteps.add(3);
+                    goToWizardStep(4, { scroll: true });
+                } : undefined
             });
         }).catch(err => {
             console.error('Erro ao copiar código:', err);
@@ -1356,6 +1920,7 @@ const waPairingCodeContainer = document.getElementById('waPairingCodeContainer')
 const waPairingCodeText = document.getElementById('waPairingCodeText');
 const waCopyPairingCodeBtn = document.getElementById('waCopyPairingCodeBtn');
 const waCancelPairingBtn = document.getElementById('waCancelPairingBtn');
+const waCancelConnectBtn = document.getElementById('waCancelConnectBtn');
 const waIconContainer = document.getElementById('waIconContainer');
 const waDisconnectBtn = document.getElementById('waDisconnectBtn');
 const waRefreshBtn = document.getElementById('waRefreshBtn');
@@ -1371,8 +1936,15 @@ const waPairBtn = document.getElementById('waPairBtn');
 let waPhonePairExpanded = false;
 let waTermsAccepted = false;
 let isRequestingPairing = false;
+let isCancellingWaConnection = false;
+let lastWaStatus = null;
 
 attachMaskedInput(waPairPhoneInput, formatPhone);
+
+function setCancelConnectBtnVisible(visible) {
+    if (!waCancelConnectBtn) return;
+    waCancelConnectBtn.style.display = visible ? 'inline-flex' : 'none';
+}
 
 function setPhonePairWrapVisible(visible, { resetExpanded = false } = {}) {
     if (!waPhonePairWrap) return;
@@ -1415,7 +1987,7 @@ function setWaCollapsedStatus(state, label) {
 }
 
 async function checkWhatsAppStatus() {
-    if (!hash || isRequestingPairing) return;
+    if (!hash || isRequestingPairing || isCancellingWaConnection) return;
     try {
         const response = await fetch(`/api/whatsapp/status?i=${encodeURIComponent(hash)}`);
         if (handleAuthFailure(response)) return;
@@ -1435,6 +2007,7 @@ async function checkWhatsAppStatus() {
             }
             if (waDisconnectBtn) waDisconnectBtn.style.display = 'none';
             if (waActivateBtn) waActivateBtn.style.display = 'none';
+            setCancelConnectBtnVisible(true);
             setPhonePairWrapVisible(false);
         } else if (data.status === 'PAIRING_READY') {
             setWaCollapsedStatus('pending', '🟡 Digite o código');
@@ -1447,12 +2020,14 @@ async function checkWhatsAppStatus() {
                 if (waPairingCodeText) waPairingCodeText.textContent = data.pairingCode;
                 if (waPairingCodeContainer) waPairingCodeContainer.style.display = 'flex';
                 if (waIconContainer) waIconContainer.style.display = 'none';
+                setCancelConnectBtnVisible(false);
             } else {
                 if (waPairingCodeContainer) waPairingCodeContainer.style.display = 'none';
                 if (waIconContainer) {
                     waIconContainer.style.display = 'block';
                     waIconContainer.textContent = '⏳';
                 }
+                setCancelConnectBtnVisible(true);
             }
             if (waDisconnectBtn) waDisconnectBtn.style.display = 'none';
             if (waActivateBtn) waActivateBtn.style.display = 'none';
@@ -1480,14 +2055,20 @@ async function checkWhatsAppStatus() {
             }
             if (waDisconnectBtn) waDisconnectBtn.style.display = 'none';
             if (waActivateBtn) waActivateBtn.style.display = 'none';
+            setCancelConnectBtnVisible(true);
         } else if (data.status === 'CONNECTED') {
             setWaCollapsedStatus('connected', '🟢 Conectado');
-            let infoText = 'WhatsApp Conectado! Chatbot ativo.';
-            if (data.info && data.info.pushname) {
-                infoText = `Conectado como: <strong>${escapeHtml(data.info.pushname)}</strong> (${escapeHtml(data.info.wid || '')})`;
+            let headlineHtml = '<strong>WhatsApp Conectado!</strong>';
+            if (data.info && (data.info.pushname || data.info.wid)) {
+                const namePart = escapeHtml(data.info.pushname || 'WhatsApp');
+                const numPart = data.info.wid ? ` (${escapeHtml(data.info.wid)})` : '';
+                headlineHtml = `Conectado como: <strong>${namePart}</strong>${numPart}`;
             }
             if (waStatusText) {
-                waStatusText.innerHTML = infoText;
+                waStatusText.innerHTML = `
+                    <div>${headlineHtml}</div>
+                    <div class="wa-connected-auto-note">O chatbot irá responder automaticamente no WhatsApp quando alguém enviar mensagem.</div>
+                `;
                 waStatusText.style.color = '#059669';
             }
             if (waQrContainer) waQrContainer.style.display = 'none';
@@ -1498,7 +2079,13 @@ async function checkWhatsAppStatus() {
             }
             if (waDisconnectBtn) waDisconnectBtn.style.display = 'inline-block';
             if (waActivateBtn) waActivateBtn.style.display = 'none';
+            setCancelConnectBtnVisible(false);
             setPhonePairWrapVisible(false, { resetExpanded: true });
+
+            if (wizardState.active && lastWaStatus && lastWaStatus !== 'CONNECTED') {
+                wizardState.completedSteps.add(4);
+                renderWizardState();
+            }
         } else {
             setWaCollapsedStatus('disconnected', '🔴 Desconectado');
             if (waStatusText) {
@@ -1513,8 +2100,10 @@ async function checkWhatsAppStatus() {
             }
             if (waDisconnectBtn) waDisconnectBtn.style.display = 'none';
             if (waActivateBtn) waActivateBtn.style.display = 'inline-block';
+            setCancelConnectBtnVisible(false);
             setPhonePairWrapVisible(false, { resetExpanded: true });
         }
+        lastWaStatus = data.status;
     } catch (err) {
         console.error('Erro ao verificar status do WhatsApp:', err);
     }
@@ -1559,6 +2148,7 @@ if (waActivateBtn) {
                 waIconContainer.textContent = '⏳';
             }
             if (waActivateBtn) waActivateBtn.style.display = 'none';
+            setCancelConnectBtnVisible(true);
             setPhonePairWrapVisible(false, { resetExpanded: true });
 
             try {
@@ -1569,6 +2159,7 @@ if (waActivateBtn) {
             } catch (err) {
                 console.error('Erro ao iniciar o WhatsApp:', err);
                 showCustomModal({ title: 'Erro', message: 'Falha ao iniciar o WhatsApp. Tente novamente.', icon: '❌' });
+                checkWhatsAppStatus();
             }
         });
     });
@@ -1596,6 +2187,7 @@ function submitWhatsAppPhonePairing() {
             waIconContainer.textContent = '⏳';
         }
         if (waActivateBtn) waActivateBtn.style.display = 'none';
+        setCancelConnectBtnVisible(true);
         setPhonePairWrapVisible(false, { resetExpanded: true });
 
         try {
@@ -1607,14 +2199,16 @@ function submitWhatsAppPhonePairing() {
             isRequestingPairing = false;
             if (handleAuthFailure(response)) return;
             const data = await response.json();
-            if (!response.ok || !data.success) {
+            if ((!response.ok || !data.success) && !isCancellingWaConnection) {
                 showAlert('error', data.error || 'Não foi possível gerar o código de pareamento.');
             }
             checkWhatsAppStatus();
         } catch (err) {
             isRequestingPairing = false;
-            console.error('Erro ao parear WhatsApp por código:', err);
-            showAlert('error', 'Falha ao gerar o código de pareamento. Tente novamente.');
+            if (!isCancellingWaConnection) {
+                console.error('Erro ao parear WhatsApp por código:', err);
+                showAlert('error', 'Falha ao gerar o código de pareamento. Tente novamente.');
+            }
             checkWhatsAppStatus();
         }
     });
@@ -1651,22 +2245,50 @@ if (waCopyPairingCodeBtn && waPairingCodeText) {
     });
 }
 
-if (waCancelPairingBtn) {
-    waCancelPairingBtn.addEventListener('click', async () => {
-        if (!hash) return;
-        try {
-            const response = await fetch('/api/whatsapp/disconnect', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ hash })
-            });
-            if (handleAuthFailure(response)) return;
-            await response.json();
-            checkWhatsAppStatus();
-        } catch (err) {
-            checkWhatsAppStatus();
+async function cancelWhatsAppConnection() {
+    if (!hash || isCancellingWaConnection) return;
+    isCancellingWaConnection = true;
+    isRequestingPairing = false;
+
+    if (waCancelConnectBtn) waCancelConnectBtn.disabled = true;
+    if (waCancelPairingBtn) waCancelPairingBtn.disabled = true;
+    if (waStatusText) {
+        waStatusText.textContent = 'Cancelando conexão...';
+        waStatusText.style.color = 'var(--text-secondary)';
+    }
+    if (waQrContainer) waQrContainer.style.display = 'none';
+    if (waPairingCodeContainer) waPairingCodeContainer.style.display = 'none';
+    setPhonePairWrapVisible(false, { resetExpanded: true });
+
+    try {
+        const response = await fetch('/api/whatsapp/disconnect', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ hash })
+        });
+        if (handleAuthFailure(response)) {
+            isCancellingWaConnection = false;
+            if (waCancelConnectBtn) waCancelConnectBtn.disabled = false;
+            if (waCancelPairingBtn) waCancelPairingBtn.disabled = false;
+            return;
         }
-    });
+        await response.json().catch(() => ({}));
+    } catch (err) {
+        console.error('Erro ao cancelar conexão do WhatsApp:', err);
+    } finally {
+        isCancellingWaConnection = false;
+        if (waCancelConnectBtn) waCancelConnectBtn.disabled = false;
+        if (waCancelPairingBtn) waCancelPairingBtn.disabled = false;
+        await checkWhatsAppStatus();
+    }
+}
+
+if (waCancelConnectBtn) {
+    waCancelConnectBtn.addEventListener('click', cancelWhatsAppConnection);
+}
+
+if (waCancelPairingBtn) {
+    waCancelPairingBtn.addEventListener('click', cancelWhatsAppConnection);
 }
 
 if (waDisconnectBtn) {

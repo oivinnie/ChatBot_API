@@ -6,7 +6,7 @@
     <meta name="darkreader-lock">
     <meta name="color-scheme" content="light only">
     <title>Painel de Configuração - DKChatBot</title>
-    <link rel="stylesheet" href="/style.css?v=15">
+    <link rel="stylesheet" href="/style.css?v=18">
     <link rel="icon" href="/favicon.ico?v=2" type="image/x-icon">
     <script>
         (function blockDarkReader() {
@@ -101,16 +101,59 @@
             </div>
         </div>
 
+        <!-- Barra do Assistente Guiado Passo a Passo -->
+        <div id="wizardBanner" class="wizard-banner">
+            <div id="wizardCalloutBar" class="wizard-callout-bar" role="button" tabindex="0" aria-label="Iniciar Assistente de Configuração" style="display: none;">
+                <div class="wizard-callout-text">
+                    <span class="wizard-callout-icon">✨</span>
+                    <div>
+                        <strong>Assistente de Configuração</strong>
+                        <span>Clique aqui para configurar ou revisar cada seção.</span>
+                    </div>
+                </div>
+                <button type="button" id="startWizardBtn" class="wizard-start-btn" tabindex="-1">Iniciar Assistente</button>
+            </div>
+
+            <div id="wizardActiveBar" class="wizard-active-bar" style="display: none;">
+                <div class="wizard-active-top">
+                    <div class="wizard-active-heading">
+                        <span class="wizard-badge-live">✨ Assistente Guiado</span>
+                        <span id="wizardStepInstruction" class="wizard-step-instruction">Etapa 1 de 4: Adicione sua escola com o DK-TOKEN para liberar as próximas configurações.</span>
+                    </div>
+                    <button type="button" id="stopWizardBtn" class="wizard-stop-btn">✕ Encerrar assistente</button>
+                </div>
+                <div class="wizard-stepper" role="list">
+                    <button type="button" class="wizard-step-chip" data-wizard-step="1">
+                        <span class="wizard-step-num">1</span>
+                        <span>Escolas</span>
+                    </button>
+                    <button type="button" class="wizard-step-chip" data-wizard-step="2">
+                        <span class="wizard-step-num">2</span>
+                        <span>Aparência e Menu</span>
+                    </button>
+                    <button type="button" class="wizard-step-chip" data-wizard-step="3">
+                        <span class="wizard-step-num">3</span>
+                        <span>Widget do Site</span>
+                    </button>
+                    <button type="button" class="wizard-step-chip" data-wizard-step="4">
+                        <span class="wizard-step-num">4</span>
+                        <span>WhatsApp</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
         <!-- Form de Configurações (Seções Horizontais Recolhíveis) -->
         <form id="configForm" onsubmit="event.preventDefault();" class="admin-accordion-stack">
             
             <!-- CARD 1: ESCOLAS & FRANQUIA -->
-            <section class="admin-accordion-card" id="accordionCardSchools" data-accordion-card>
+            <section class="admin-accordion-card" id="accordionCardSchools" data-accordion-card data-step-index="1">
                 <button type="button" class="admin-accordion-trigger" aria-expanded="false">
                     <div class="admin-accordion-title-wrap">
                         <span class="admin-accordion-title">🏫 1. Escolas &amp; Franquia</span>
                         <span id="schoolsCountBadge" class="schools-count-badge">0</span>
                         <span id="franchiseModeBadge" class="franchise-mode-pill" style="display: none;">🏢 Modo Franquia Ativo</span>
+                        <span class="wizard-card-pill" style="display: none;"></span>
                         <div id="collapsedSchoolIds" class="collapsed-school-ids"></div>
                     </div>
                     <span class="admin-accordion-chevron" aria-hidden="true">▾</span>
@@ -146,14 +189,23 @@
                     <div id="schoolsList" class="schools-list">
                         <!-- Cards inseridos via painel.js -->
                     </div>
+
+                    <div class="wizard-step-footer" id="wizardFooterStep1">
+                        <span id="wizardStep1FooterHint" class="wizard-footer-hint">Adicione ao menos 1 escola com o DK-TOKEN para liberar a próxima etapa.</span>
+                        <div class="wizard-footer-actions">
+                            <button type="button" id="wizardNextStep1Btn" class="wizard-next-btn">Concluir Etapa 1 e avançar →</button>
+                        </div>
+                    </div>
                 </div>
             </section>
 
             <!-- CARD 2: APARÊNCIA & OPÇÕES DO CHAT -->
-            <section class="admin-accordion-card" id="accordionCardAppearance" data-accordion-card>
+            <section class="admin-accordion-card" id="accordionCardAppearance" data-accordion-card data-step-index="2">
                 <button type="button" class="admin-accordion-trigger" aria-expanded="false">
                     <div class="admin-accordion-title-wrap">
                         <span class="admin-accordion-title">🎨 2. Aparência &amp; Opções do Chat</span>
+                        <span class="card-lock-badge" style="display: none;">🔒 Adicione uma escola primeiro</span>
+                        <span class="wizard-card-pill" style="display: none;"></span>
                     </div>
                     <span class="admin-accordion-chevron" aria-hidden="true">▾</span>
                 </button>
@@ -254,14 +306,24 @@
                             </div>
                         </div>
                     </div>
+
+                    <div class="wizard-step-footer" id="wizardFooterStep2">
+                        <span class="wizard-footer-hint">As alterações desta etapa serão salvas automaticamente ao avançar.</span>
+                        <div class="wizard-footer-actions">
+                            <button type="button" id="wizardPrevStep2Btn" class="wizard-prev-btn">← Etapa anterior</button>
+                            <button type="button" id="wizardNextStep2Btn" class="wizard-next-btn">Salvar e ir para Etapa 3 →</button>
+                        </div>
+                    </div>
                 </div>
             </section>
 
             <!-- CARD 3: WIDGET FLUTUANTE NO SITE -->
-            <section class="admin-accordion-card" id="accordionCardWidget" data-accordion-card>
+            <section class="admin-accordion-card" id="accordionCardWidget" data-accordion-card data-step-index="3">
                 <button type="button" class="admin-accordion-trigger" aria-expanded="false">
                     <div class="admin-accordion-title-wrap">
                         <span class="admin-accordion-title">🔌 3. Widget Flutuante no Site</span>
+                        <span class="card-lock-badge" style="display: none;">🔒 Adicione uma escola primeiro</span>
+                        <span class="wizard-card-pill" style="display: none;"></span>
                     </div>
                     <span class="admin-accordion-chevron" aria-hidden="true">▾</span>
                 </button>
@@ -315,27 +377,44 @@
                             </div>
                         </div>
                     </div>
+
+                    <div class="wizard-step-footer" id="wizardFooterStep3">
+                        <span class="wizard-footer-hint">Personalize o widget e envie as instruções para o desenvolvedor do site.</span>
+                        <div class="wizard-footer-actions">
+                            <button type="button" id="wizardPrevStep3Btn" class="wizard-prev-btn">← Etapa anterior</button>
+                            <button type="button" id="wizardNextStep3Btn" class="wizard-next-btn">Salvar e ir para Etapa 4 →</button>
+                        </div>
+                    </div>
                 </div>
             </section>
 
             <!-- CARD 4: CONEXÃO COM O WHATSAPP -->
-            <section class="admin-accordion-card" id="accordionCardWhatsApp" data-accordion-card>
+            <section class="admin-accordion-card" id="accordionCardWhatsApp" data-accordion-card data-step-index="4">
                 <button type="button" class="admin-accordion-trigger" aria-expanded="false">
                     <div class="admin-accordion-title-wrap">
                         <span class="admin-accordion-title">💬 4. Conexão com o WhatsApp</span>
+                        <span class="card-lock-badge" style="display: none;">🔒 Adicione uma escola primeiro</span>
                         <span id="waCollapsedStatusBadge" class="wa-collapsed-status-badge">⏳ Verificando...</span>
+                        <span class="wizard-card-pill" style="display: none;"></span>
                     </div>
                     <span class="admin-accordion-chevron" aria-hidden="true">▾</span>
                 </button>
 
                 <div class="admin-accordion-body">
-                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-                        <p style="font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin: 0;">
-                            Escaneie o QR Code abaixo com seu celular para ativar o atendimento automático no WhatsApp. <a href="https://dksoft.com.br/comunicacao.php#detalhe-whatsapp" target="_blank" rel="noopener noreferrer">Saiba mais</a>.
-                        </p>
-                        <button type="button" id="waRefreshBtn" class="admin-btn btn-test" style="width: auto; padding: 6px 12px; font-size: 12px; margin: 0; background: rgba(0,0,0,0.04); border-color: var(--border-color); color: var(--text-primary); border-radius: 8px;">
-                            <span>🔄 Atualizar</span>
-                        </button>
+                    <div class="wa-intro-box">
+                        <div class="wa-intro-header">
+                            <p class="wa-intro-description">
+                                <strong>Auto atendimento automático</strong> no WhatsApp! Escaneie o QR Code para conectar agora. O chatbot responderá as informações diretamente na conversa do WhatsApp sem fila de espera. <strong>Recomendamos usar um número exclusivo para o chatbot</strong>. <a href="https://dksoft.com.br/comunicacao.php#detalhe-whatsapp" target="_blank" rel="noopener noreferrer">Saiba mais</a>.
+                            </p>
+                            <button type="button" id="waRefreshBtn" class="admin-btn btn-test wa-refresh-btn">
+                                <span>🔄 Atualizar</span>
+                            </button>
+                        </div>
+                        <div class="wa-benefits-grid">
+                            <span class="wa-benefit-pill">⚡ Respostas automáticas 24h por dia</span>
+                            <span class="wa-benefit-pill">📉 Menos demandas repetitivas na secretaria</span>
+                            <span class="wa-benefit-pill">💳 Mais agilidade no envio de boletos e PIX</span>
+                        </div>
                     </div>
 
                     <div class="whatsapp-status-card" style="background: rgba(255, 255, 255, 0.55); border: 1px solid rgba(0,0,0,0.06); padding: 22px 20px; border-radius: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 260px; max-width: 560px; width: 100%; margin: 0 auto; text-align: center;">
@@ -379,6 +458,10 @@
                             ⏳
                         </div>
 
+                        <button type="button" id="waCancelConnectBtn" class="admin-btn btn-test wa-cancel-connect-btn" style="display: none;">
+                            <span>✕ Cancelar conexão</span>
+                        </button>
+
                         <button type="button" id="waDisconnectBtn" class="admin-btn btn-test" style="display: none; width: auto; padding: 10px 20px; background: #ef4444; border-color: #ef4444; color: #ffffff; margin-top: 10px;">
                             <span>Desconectar WhatsApp</span>
                         </button>
@@ -386,6 +469,14 @@
                         <button type="button" id="waActivateBtn" class="admin-btn btn-save" style="display: none; width: auto; padding: 10px 24px; margin-top: 10px; min-width: 140px; background: #10b981; border-color: #10b981;">
                             <span>Ativar</span>
                         </button>
+                    </div>
+
+                    <div class="wizard-step-footer" id="wizardFooterStep4">
+                        <span class="wizard-footer-hint">Conecte o WhatsApp acima ou conclua para ativar depois quando preferir.</span>
+                        <div class="wizard-footer-actions">
+                            <button type="button" id="wizardPrevStep4Btn" class="wizard-prev-btn">← Etapa anterior</button>
+                            <button type="button" id="wizardFinishBtn" class="wizard-next-btn wizard-finish-btn">✅ Concluir Configuração</button>
+                        </div>
                     </div>
                 </div>
             </section>
@@ -467,6 +558,41 @@
         </div>
     </div>
 
+    <!-- Modal "Preencher Nome da Franquia" (ao adicionar a 2ª escola) -->
+    <div id="franchiseNameModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(4px); z-index: 10000002; align-items: center; justify-content: center; opacity: 0; transition: opacity 0.2s ease;">
+        <div class="modal-content" style="background: #ffffff; padding: 28px; border-radius: 20px; max-width: 460px; width: 90%; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.12), 0 10px 10px -5px rgba(0, 0, 0, 0.05); transform: scale(0.9); transition: transform 0.2s ease; border: 1px solid rgba(0,0,0,0.05); text-align: left;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <h3 style="font-size: 18px; font-weight: 700; color: #1e1b4b; margin: 0; display: flex; align-items: center; gap: 8px;">
+                    🏢 Modo Franquia Ativado!
+                </h3>
+                <button type="button" id="closeFranchiseNameModalX" style="background: none; border: none; font-size: 22px; cursor: pointer; color: #64748b; line-height: 1;">&times;</button>
+            </div>
+            <p id="franchiseNameModalDesc" style="font-size: 13.5px; color: #475569; line-height: 1.55; margin: 0 0 16px 0;">
+                A 2ª escola foi adicionada com sucesso! Preencha abaixo o <strong>Nome da Franquia</strong> que será exibido no título do chatbot e na saudação inicial aos alunos:
+            </p>
+
+            <form id="franchiseNameModalForm" onsubmit="event.preventDefault();" style="display: flex; flex-direction: column; gap: 12px;">
+                <div class="form-group" style="gap: 6px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <label for="modalFranchiseNameInput" style="font-size: 12px; font-weight: 700; color: #312e81; text-transform: uppercase; letter-spacing: 0.4px;">Nome da Franquia *</label>
+                        <span id="modalFranchiseCharCount" style="font-size: 11px; color: #64748b; font-weight: 600;">0/20</span>
+                    </div>
+                    <input type="text" id="modalFranchiseNameInput" placeholder="Ex: Nome da Franquia" maxlength="20" autocomplete="off" style="font-size: 14.5px; font-weight: 600;">
+                    <small style="font-size: 11.5px; color: #64748b;">Enquanto você digita, o campo de Nome da Franquia no Card 1 já é preenchido automaticamente.</small>
+                </div>
+
+                <div id="modalFranchiseNameError" style="display: none; background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.25); color: #dc2626; padding: 10px 12px; border-radius: 10px; font-size: 12.5px; font-weight: 500;"></div>
+
+                <div style="display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 6px;">
+                    <button type="button" id="franchiseModalAddMoreBtn" class="admin-btn btn-test" style="display: none; width: auto; padding: 10px 16px; margin: 0; font-size: 13.5px;">+ Adicionar outra unidade</button>
+                    <button type="submit" id="confirmFranchiseNameBtn" class="admin-btn btn-save" style="width: auto; padding: 10px 20px; margin: 0; font-size: 14px;">
+                        <span>Salvar Nome da Franquia</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- Modal de Alerta / Confirmação Customizado -->
     <div id="customModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(4px); z-index: 10000001; align-items: center; justify-content: center; opacity: 0; transition: opacity 0.2s ease;">
         <div class="modal-content" style="background: #ffffff; padding: 28px; border-radius: 20px; max-width: 400px; width: 90%; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04); transform: scale(0.9); transition: transform 0.2s ease; text-align: center; border: 1px solid rgba(0,0,0,0.05);">
@@ -480,6 +606,6 @@
         </div>
     </div>
 
-    <script src="/admin/painel.js?v=5"></script>
+    <script src="/admin/painel.js?v=8"></script>
 </body>
 </html>

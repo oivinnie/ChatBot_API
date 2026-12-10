@@ -35,6 +35,7 @@ const whatsappManualInitRequested = {}; // hash -> boolean
 const sendingAutomatedFor = new Set(); // recipientId
 const clientInitTime = {}; // hash -> timestamp
 const reconnectTimers = {}; // hash -> timeoutId
+const initTokens = {}; // hash -> number (incrementado para invalidar inicializações canceladas)
 
 function queueSendMessage(schoolHash, fn) {
     if (!sendQueues[schoolHash]) {
@@ -158,6 +159,8 @@ async function initWhatsApp(schoolHash, schoolConfig, options = {}) {
 
     await destroyWhatsAppClient(schoolHash);
     isInitializingWhatsApp[schoolHash] = true;
+    const currentInitToken = (initTokens[schoolHash] || 0) + 1;
+    initTokens[schoolHash] = currentInitToken;
 
     console.log(`[${schoolConfig.nome_fantasia || schoolHash}] Inicializando WhatsApp Client (Baileys WebSocket)...`);
     whatsappStatuses[schoolHash] = 'INITIALIZING';
@@ -173,6 +176,10 @@ async function initWhatsApp(schoolHash, schoolConfig, options = {}) {
 
         const { state, saveCreds } = await useMultiFileAuthState(sessionDir);
         const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: [2, 3000, 1017531287] }));
+
+        if (initTokens[schoolHash] !== currentInitToken) {
+            return;
+        }
 
         const browserTuple = pairingPhone
             ? ((Browsers && typeof Browsers.macOS === 'function')
@@ -198,6 +205,7 @@ async function initWhatsApp(schoolHash, schoolConfig, options = {}) {
         sock.ev.on('creds.update', saveCreds);
 
         sock.ev.on('connection.update', async (update) => {
+            if (initTokens[schoolHash] !== currentInitToken) return;
             const { connection, lastDisconnect, qr } = update;
 
             if (qr) {
@@ -466,6 +474,9 @@ async function requestPairing(hash, rawPhone) {
 
     const deadline = Date.now() + 18000;
     while (Date.now() < deadline) {
+        if (!whatsappManualInitRequested[hash]) {
+            return { status: 'DISCONNECTED', pairingCode: null, cancelled: true };
+        }
         if (whatsappPairingCodes[hash]) {
             return {
                 status: whatsappStatuses[hash],
@@ -519,7 +530,9 @@ async function getStatusInfo(hash, shouldInit = false) {
 
 async function disconnect(hash) {
     const client = whatsappClients[hash];
+    const wasConnected = whatsappStatuses[hash] === 'CONNECTED';
 
+    initTokens[hash] = (initTokens[hash] || 0) + 1;
     whatsappStatuses[hash] = 'DISCONNECTING';
     whatsappQrData[hash] = null;
     whatsappPairingCodes[hash] = null;
@@ -528,7 +541,7 @@ async function disconnect(hash) {
     isInitializingWhatsApp[hash] = true;
 
     try {
-        if (client && typeof client.logout === 'function') {
+        if (wasConnected && client && typeof client.logout === 'function') {
             await client.logout().catch(errLogout => {
                 console.warn(`[${hash}] Falha ao deslogar soquete Baileys:`, errLogout.message);
             });
@@ -537,12 +550,9 @@ async function disconnect(hash) {
         console.error(`Erro ao desconectar WhatsApp da escola ${hash}:`, err);
     }
     await destroyWhatsAppClient(hash);
-
-    setTimeout(async () => {
-        await cleanSessionFolder(hash);
-        whatsappStatuses[hash] = 'DISCONNECTED';
-        isInitializingWhatsApp[hash] = false;
-    }, 1500);
+    await cleanSessionFolder(hash);
+    whatsappStatuses[hash] = 'DISCONNECTED';
+    isInitializingWhatsApp[hash] = false;
 }
 
 function ensureDisconnectedStatus(hash) {

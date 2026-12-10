@@ -6,7 +6,7 @@
     <meta name="darkreader-lock">
     <meta name="color-scheme" content="light only">
     <title>Assistente Virtual - DKSOFT</title>
-    <link rel="stylesheet" href="style.css?v=15">
+    <link rel="stylesheet" href="style.css?v=18">
 	<link rel="icon" href="/favicon.ico?v=2" type="image/x-icon">
 </head>
 <body class="chat-page">
@@ -14,7 +14,12 @@
         <aside id="demoInfoPanel" class="demo-info-panel" aria-label="Informações da demonstração">
             <div class="demo-info-card">
                 <div class="demo-info-alert">
-                    <span class="demo-info-alert-badge">⚠️ Atenção</span>
+                    <div class="demo-info-alert-top">
+                        <span class="demo-info-alert-badge">⚠️ Atenção</span>
+                        <button type="button" id="collapseDemoInfoBtn" class="demo-collapse-info-btn" title="Recolher quadro informativo para destacar o chat" aria-label="Recolher quadro informativo">
+                            Recolher ✕
+                        </button>
+                    </div>
                     <p>Essa página é uma demonstração do chatbot e retorna só os dados do aluno de teste.</p>
                 </div>
 
@@ -59,6 +64,16 @@
                 <span>Painel Admin</span>
             </a>
 
+            <div id="demoCompactBar" class="demo-compact-bar" role="status" aria-live="polite">
+                <div class="demo-compact-bar-text">
+                    <span class="demo-compact-pill">⚠️ Demonstração</span>
+                    <span class="demo-compact-sub">Retorna apenas dados do aluno de teste</span>
+                </div>
+                <button type="button" id="expandDemoInfoBtn" class="demo-expand-info-btn" title="Exibir instruções e dados do aluno de teste">
+                    📋 Ver dados de teste
+                </button>
+            </div>
+
             <div class="demo-chat-area">
                 <div id="demoCollapsedHint" class="demo-collapsed-hint" aria-live="polite">
                     <div class="demo-collapsed-card">
@@ -78,6 +93,7 @@
                                 <p>Online</p>
                             </div>
                         </div>
+                        <span class="demo-header-pill" title="Ambiente de demonstração com dados fictícios">⚠️ Demonstração</span>
                     </header>
 
                     <!-- Corpo do Chat -->
@@ -104,6 +120,6 @@
 
     <a href="https://www.dksoft.com.br" target="_blank" rel="noopener noreferrer" id="demoHelpBtn" class="demo-help-btn" title="Ajuda - DKSoft" aria-label="Ajuda - DKSoft">?</a>
 
-    <script src="app.js?v=7"></script>
+    <script src="app.js?v=8"></script>
 </body>
 </html>
