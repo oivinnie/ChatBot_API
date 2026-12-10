@@ -65,15 +65,17 @@ body {
     position: relative;
 }
 
-/* Fundo da página inicial do chat (doodles.png abaixo da cor sobreposta) */
-body.chat-page:not(.iframe-mode) {
+/* Fundo da página (doodles.png com blur abaixo da cor sobreposta - chat e admin) */
+body.chat-page:not(.iframe-mode),
+body.admin-page {
     position: relative;
     isolation: isolate;
     background-color: var(--bg-color);
     background-image: none;
 }
 
-body.chat-page:not(.iframe-mode)::before {
+body.chat-page:not(.iframe-mode)::before,
+body.admin-page::before {
     content: '';
     position: fixed;
     inset: -16px;
@@ -1524,6 +1526,21 @@ body.admin-panel-active {
     border-color: rgba(79, 70, 229, 0.25);
 }
 
+.option-toggle-item.is-disabled {
+    opacity: 0.52;
+    cursor: not-allowed;
+    background: rgba(241, 245, 249, 0.7);
+}
+
+.option-toggle-item.is-disabled:hover {
+    border-color: rgba(0, 0, 0, 0.08);
+    background: rgba(241, 245, 249, 0.7);
+}
+
+.option-toggle-item.is-disabled input[type="checkbox"] {
+    cursor: not-allowed;
+}
+
 .option-toggle-item input[type="checkbox"] {
     width: 18px;
     height: 18px;
@@ -1588,15 +1605,27 @@ body.admin-panel-active {
 
 .widget-preview-stage {
     position: relative;
-    height: 82px;
-    background: #ffffff;
-    border-radius: 10px;
-    border: 1px dashed rgba(0, 0, 0, 0.1);
+    isolation: isolate;
+    height: 195px;
+    background: #f8fafc;
+    border-radius: 12px;
+    border: 1px solid rgba(15, 23, 42, 0.12);
     display: flex;
     align-items: flex-end;
     justify-content: flex-end;
-    padding: 10px 14px;
+    padding: 14px 16px;
     overflow: hidden;
+    box-shadow: inset 0 1px 4px rgba(15, 23, 42, 0.06);
+}
+
+.widget-preview-stage::before {
+    content: '';
+    position: absolute;
+    inset: -6px;
+    z-index: 0;
+    background: url('site-escola_mockup.png') top center / cover no-repeat;
+    filter: blur(1.8px);
+    pointer-events: none;
 }
 
 .widget-preview-stage.pos-left {
@@ -1604,9 +1633,21 @@ body.admin-panel-active {
 }
 
 .widget-preview-cluster {
+    position: relative;
+    z-index: 1;
     display: flex;
     align-items: center;
     gap: 10px;
+}
+
+.widget-install-actions-box {
+    background: rgba(255, 255, 255, 0.65);
+    border: 1px solid rgba(0, 0, 0, 0.07);
+    border-radius: 16px;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
 }
 
 .widget-preview-stage.pos-left .widget-preview-cluster {
@@ -1626,6 +1667,7 @@ body.admin-panel-active {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+	transform: translateY(-15px);
 }
 
 .widget-preview-launcher {
@@ -1863,6 +1905,21 @@ body.demo-mode:not(.iframe-mode) .demo-info-panel {
     display: flex;
     flex-direction: column;
     gap: 8px;
+}
+
+.demo-student-name-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--text-secondary);
+    padding-bottom: 6px;
+    border-bottom: 1px solid rgba(79, 70, 229, 0.12);
+}
+
+.demo-student-name-line strong {
+    color: var(--text-primary);
+    font-weight: 700;
 }
 
 .demo-search-label {

@@ -734,11 +734,6 @@ function matchesRestrictedDemoStudent(aluno, rawInput) {
 
     const matricula = String(aluno.matricula || '').trim().toLowerCase();
     const idStr = String(aluno.id_aluno || '').trim().toLowerCase();
-    const normalizedNome = normalizeCourseKey(aluno.nome || '');
-    const normalizedInput = normalizeCourseKey(trimmed);
-    if (normalizedNome && normalizedInput.length >= 5 && normalizedNome === normalizedInput) {
-        return true;
-    }
     return Boolean((matricula && lower === matricula) || (idStr && lower === idStr));
 }
 

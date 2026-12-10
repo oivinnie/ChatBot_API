@@ -9,43 +9,59 @@ window.dkchatbot = function dkchatbot() {
 
 const themes = {
     indigo: {
-        bgColor: '#e0e7ff',
-        primaryGradient: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
-        bodyBg: 'radial-gradient(at 0% 0%, rgba(79, 70, 229, 0.18) 0px, transparent 55%), radial-gradient(at 100% 0%, rgba(6, 182, 212, 0.16) 0px, transparent 55%), radial-gradient(at 50% 100%, rgba(124, 58, 237, 0.14) 0px, transparent 55%), linear-gradient(135deg, #e0e7ff 0%, #ede9fe 50%, #dbeafe 100%)'
+        bgColor: '#e8edff',
+        bgOverlay: 'rgba(232, 237, 255, 0.28)',
+        accentGlow1: 'rgba(79, 70, 229, 0.12)',
+        accentGlow2: 'rgba(124, 58, 237, 0.10)',
+        primaryGradient: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)'
     },
     blue: {
-        bgColor: '#dbeafe',
-        primaryGradient: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
-        bodyBg: 'radial-gradient(at 0% 0%, rgba(2, 132, 199, 0.18) 0px, transparent 55%), radial-gradient(at 100% 0%, rgba(56, 189, 248, 0.15) 0px, transparent 55%), linear-gradient(135deg, #dbeafe 0%, #e0f2fe 55%, #cffafe 100%)'
+        bgColor: '#e0f2fe',
+        bgOverlay: 'rgba(224, 242, 254, 0.28)',
+        accentGlow1: 'rgba(2, 132, 199, 0.12)',
+        accentGlow2: 'rgba(56, 189, 248, 0.10)',
+        primaryGradient: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)'
     },
     green: {
-        bgColor: '#d1fae5',
-        primaryGradient: 'linear-gradient(135deg, #059669 0%, #047857 100%)',
-        bodyBg: 'radial-gradient(at 0% 0%, rgba(5, 150, 105, 0.18) 0px, transparent 55%), radial-gradient(at 100% 0%, rgba(52, 211, 153, 0.15) 0px, transparent 55%), linear-gradient(135deg, #d1fae5 0%, #dcfce7 55%, #ccfbf1 100%)'
+        bgColor: '#dcfce7',
+        bgOverlay: 'rgba(220, 252, 231, 0.28)',
+        accentGlow1: 'rgba(5, 150, 105, 0.12)',
+        accentGlow2: 'rgba(52, 211, 153, 0.10)',
+        primaryGradient: 'linear-gradient(135deg, #059669 0%, #047857 100%)'
     },
     pink: {
         bgColor: '#fce7f3',
-        primaryGradient: 'linear-gradient(135deg, #db2777 0%, #be185d 100%)',
-        bodyBg: 'radial-gradient(at 0% 0%, rgba(219, 39, 119, 0.18) 0px, transparent 55%), radial-gradient(at 100% 0%, rgba(244, 114, 182, 0.15) 0px, transparent 55%), linear-gradient(135deg, #fce7f3 0%, #fae8ff 55%, #ffe4e6 100%)'
+        bgOverlay: 'rgba(252, 231, 243, 0.28)',
+        accentGlow1: 'rgba(219, 39, 119, 0.12)',
+        accentGlow2: 'rgba(244, 114, 182, 0.10)',
+        primaryGradient: 'linear-gradient(135deg, #db2777 0%, #be185d 100%)'
     },
     amber: {
         bgColor: '#fef3c7',
-        primaryGradient: 'linear-gradient(135deg, #d97706 0%, #b45309 100%)',
-        bodyBg: 'radial-gradient(at 0% 0%, rgba(217, 119, 6, 0.18) 0px, transparent 55%), radial-gradient(at 100% 0%, rgba(251, 191, 36, 0.15) 0px, transparent 55%), linear-gradient(135deg, #fef3c7 0%, #ffedd5 55%, #fef9c3 100%)'
+        bgOverlay: 'rgba(254, 243, 199, 0.28)',
+        accentGlow1: 'rgba(217, 119, 6, 0.12)',
+        accentGlow2: 'rgba(251, 191, 36, 0.10)',
+        primaryGradient: 'linear-gradient(135deg, #d97706 0%, #b45309 100%)'
     },
     gray: {
-        bgColor: '#cbd5e1',
-        primaryGradient: 'linear-gradient(135deg, #374151 0%, #1f2937 100%)',
-        bodyBg: 'radial-gradient(at 0% 0%, rgba(55, 65, 81, 0.18) 0px, transparent 55%), radial-gradient(at 100% 0%, rgba(148, 163, 184, 0.16) 0px, transparent 55%), linear-gradient(135deg, #cbd5e1 0%, #e2e8f0 50%, #f1f5f9 100%)'
+        bgColor: '#e5e7eb',
+        bgOverlay: 'rgba(229, 231, 235, 0.28)',
+        accentGlow1: 'rgba(55, 65, 81, 0.10)',
+        accentGlow2: 'rgba(156, 163, 175, 0.10)',
+        primaryGradient: 'linear-gradient(135deg, #374151 0%, #1f2937 100%)'
     }
 };
 
 function applyTheme(themeName) {
     const theme = themes[themeName] || themes.indigo;
-    document.documentElement.style.setProperty('--bg-color', theme.bgColor);
-    document.documentElement.style.setProperty('--primary-gradient', theme.primaryGradient);
-    document.documentElement.style.setProperty('--user-bubble', theme.primaryGradient);
-    document.body.style.backgroundImage = theme.bodyBg;
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty('--bg-color', theme.bgColor);
+    rootStyle.setProperty('--bg-overlay', theme.bgOverlay);
+    rootStyle.setProperty('--accent-glow-1', theme.accentGlow1);
+    rootStyle.setProperty('--accent-glow-2', theme.accentGlow2);
+    rootStyle.setProperty('--primary-gradient', theme.primaryGradient);
+    rootStyle.setProperty('--user-bubble', theme.primaryGradient);
+    document.body.style.removeProperty('background-image');
 }
 
 // Hash público do widget (carregado em memória somente após autenticação via sessão HttpOnly)
@@ -490,7 +506,7 @@ function renderSchoolsListOnly() {
         schoolsListEl.innerHTML = `
             <div class="schools-empty-state">
                 Nenhuma escola adicionada ainda.<br>
-                Clique em <strong>+ Escola</strong> acima e cole primeiro o Token da API DKSOFT desta escola.
+                Clique em <strong>+ Escola</strong> acima e cole primeiro o <strong>DK-TOKEN</strong> desta escola.
             </div>
         `;
         return;
@@ -699,6 +715,7 @@ async function loadConfig() {
         if (showInteressados) showInteressados.checked = config.show_interessados !== false;
         if (showTodasParcelas) showTodasParcelas.checked = config.show_todas_parcelas !== false;
         if (sendPixCopiaCola) sendPixCopiaCola.checked = Boolean(config.enviar_pix_copia_cola);
+        syncFinanceiroRulesState();
 
         if (widgetPosition) widgetPosition.value = config.widget_position || 'right';
         if (widgetText) widgetText.value = config.widget_text || 'Posso ajudar?';
@@ -712,12 +729,6 @@ async function loadConfig() {
         }
 
         checkAllSchoolsHealth();
-
-        const embedBox = document.querySelector('.code-box-embed');
-        if (embedBox) {
-            const hostUrl = window.location.origin;
-            embedBox.textContent = `<script src="${hostUrl}/widget.js?i=${hash}"></script>`;
-        }
 
         try {
             const infoResponse = await fetch(`/api/info?i=${hash}`);
@@ -747,7 +758,7 @@ function openAddSchoolModal() {
                 ? `Como ainda não há tokens cadastrados, o primeiro token deve ser o da própria escola logada (<strong>${escapeHtml(principalLabel)}</strong>).`
                 : 'Como ainda não há tokens cadastrados, o primeiro token deve ser o da própria escola logada no painel.';
         } else {
-            addSchoolModalDescription.textContent = 'Cole o Token da API DKSOFT da escola. A conexão e as permissões necessárias serão validadas automaticamente ao adicionar.';
+            addSchoolModalDescription.textContent = 'Cole o DK-TOKEN da escola. A conexão e as permissões necessárias serão validadas automaticamente ao adicionar.';
         }
     }
     if (newSchoolToken) newSchoolToken.value = '';
@@ -791,7 +802,7 @@ async function handleAddSchool() {
 
     if (!tokenVal) {
         if (addSchoolError) {
-            addSchoolError.textContent = 'Informe o Token da API DKSOFT para validar e adicionar a escola.';
+            addSchoolError.textContent = 'Informe o DK-TOKEN para validar e adicionar a escola.';
             addSchoolError.style.display = 'block';
         }
         return;
@@ -1176,7 +1187,28 @@ if (franchiseNameInput) {
         markDirty(true);
     });
 }
-[showFinanceiro, showBoletim, showValidador, showPortalAluno, showInteressados, showTodasParcelas, sendPixCopiaCola].forEach(cb => {
+function syncFinanceiroRulesState() {
+    const enabled = Boolean(showFinanceiro && showFinanceiro.checked);
+    [showTodasParcelas, sendPixCopiaCola].forEach((cb) => {
+        if (!cb) return;
+        if (!enabled) {
+            cb.checked = false;
+        }
+        cb.disabled = !enabled;
+        const labelItem = cb.closest('.option-toggle-item');
+        if (labelItem) {
+            labelItem.classList.toggle('is-disabled', !enabled);
+        }
+    });
+}
+
+if (showFinanceiro) {
+    showFinanceiro.addEventListener('change', () => {
+        syncFinanceiroRulesState();
+        markDirty(true);
+    });
+}
+[showBoletim, showValidador, showPortalAluno, showInteressados, showTodasParcelas, sendPixCopiaCola].forEach(cb => {
     if (cb) cb.addEventListener('change', () => markDirty(true));
 });
 if (widgetPosition) {
@@ -1238,25 +1270,55 @@ if (selectPrincipalModal) {
     });
 }
 
+function getWidgetEmbedScriptTag() {
+    const hostUrl = window.location.origin;
+    const query = hash ? `?i=${encodeURIComponent(hash)}` : '';
+    return `<script src="${hostUrl}/widget.js${query}"></script>`;
+}
+
+function getDeveloperWidgetInstructions() {
+    const scriptTag = getWidgetEmbedScriptTag();
+    return [
+        'Olá! Precisamos adicionar o botão flutuante de atendimento (Widget do DKChatBot) no site da escola.',
+        '',
+        'Para instalar, basta colar o código abaixo no HTML do site, imediatamente antes do fechamento da tag </body>:',
+        '',
+        scriptTag,
+        '',
+        'Observação: caso o site utilize WordPress ou outro gerenciador, o código pode ser inserido no rodapé global (footer) do tema ou por meio de um plugin de scripts no rodapé (antes de </body>) para aparecer em todas as páginas.'
+    ].join('\n');
+}
+
+const copyDevInstructionsBtn = document.getElementById('copyDevInstructionsBtn');
+if (copyDevInstructionsBtn) {
+    copyDevInstructionsBtn.addEventListener('click', () => {
+        copyTextToClipboard(getDeveloperWidgetInstructions()).then(() => {
+            showCustomModal({
+                title: 'Instruções Copiadas',
+                message: 'Instruções copiadas, cole na conversa com o desenvolvedor',
+                icon: '📨'
+            });
+        }).catch(err => {
+            console.error('Erro ao copiar instruções:', err);
+            showAlert('error', 'Falha ao copiar as instruções.');
+        });
+    });
+}
+
 // Botão de Copiar Código do Widget
 const copyWidgetCodeBtn = document.getElementById('copyWidgetCodeBtn');
 if (copyWidgetCodeBtn) {
     copyWidgetCodeBtn.addEventListener('click', () => {
-        const embedBox = document.querySelector('.code-box-embed');
-        if (embedBox) {
-            copyTextToClipboard(embedBox.textContent.trim()).then(() => {
-                const originalHtml = copyWidgetCodeBtn.innerHTML;
-                copyWidgetCodeBtn.innerHTML = '<span>✅ Copiado!</span>';
-                copyWidgetCodeBtn.classList.add('btn-success-feedback');
-                setTimeout(() => {
-                    copyWidgetCodeBtn.innerHTML = originalHtml;
-                    copyWidgetCodeBtn.classList.remove('btn-success-feedback');
-                }, 2000);
-            }).catch(err => {
-                console.error('Erro ao copiar código:', err);
-                showAlert('error', 'Falha ao copiar o código.');
+        copyTextToClipboard(getWidgetEmbedScriptTag()).then(() => {
+            showCustomModal({
+                title: 'Código Copiado',
+                message: 'O código do widget foi copiado e está pronto para colar no código do site (antes de <code>&lt;/body&gt;</code>).',
+                icon: '✅'
             });
-        }
+        }).catch(err => {
+            console.error('Erro ao copiar código:', err);
+            showAlert('error', 'Falha ao copiar o código.');
+        });
     });
 }
 

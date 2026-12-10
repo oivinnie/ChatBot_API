@@ -6,7 +6,7 @@
     <meta name="darkreader-lock">
     <meta name="color-scheme" content="light only">
     <title>Painel de Configuração - DKChatBot</title>
-    <link rel="stylesheet" href="/style.css?v=13">
+    <link rel="stylesheet" href="/style.css?v=15">
     <link rel="icon" href="/favicon.ico?v=2" type="image/x-icon">
     <script>
         (function blockDarkReader() {
@@ -51,19 +51,10 @@
         })();
     </script>
 </head>
-<body class="admin-panel-active">
+<body class="admin-page admin-panel-active">
     <style>
         html, body {
             color-scheme: light only !important;
-        }
-        body {
-            background-color: #e0e7ff;
-            background-image:
-                radial-gradient(at 0% 0%, rgba(79, 70, 229, 0.18) 0px, transparent 55%),
-                radial-gradient(at 100% 0%, rgba(6, 182, 212, 0.16) 0px, transparent 55%),
-                radial-gradient(at 50% 100%, rgba(124, 58, 237, 0.14) 0px, transparent 55%),
-                linear-gradient(135deg, #e0e7ff 0%, #ede9fe 50%, #dbeafe 100%);
-            background-attachment: fixed;
         }
         .btn-success-feedback {
             background: rgba(16, 185, 129, 0.12) !important;
@@ -128,7 +119,7 @@
                 <div class="admin-accordion-body">
                     <div class="schools-section-header">
                         <small style="color: var(--text-secondary); font-size: 13px;">
-                            Adicione uma escola com o Token da API DKSOFT. Com 2 ou mais escolas, o chatbot funciona como franquia.
+                            Adicione uma escola com o DK-TOKEN. Com 2 ou mais escolas, o DKChatbot funciona como franquia.
                         </small>
                         <button type="button" id="addSchoolBtn" class="btn-add-school">+ Escola</button>
                     </div>
@@ -168,69 +159,11 @@
                 </button>
 
                 <div class="admin-accordion-body">
+                    <p style="font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin: 0;">
+                        Configure o tema de cores e o ícone do seu DKChatBot, escolha quais serviços ficarão disponíveis no menu de atendimento para os alunos e defina como as cobranças do financeiro devem ser exibidas.
+                    </p>
+
                     <div class="admin-horizontal-two-col">
-                        <div class="admin-subcol">
-                            <div class="appearance-row">
-                                <div class="form-group">
-                                    <label for="themeSelect">Tema de Cores</label>
-                                    <select id="themeSelect" class="form-select" required>
-                                        <option value="indigo">💜 Roxo (Padrão)</option>
-                                        <option value="blue">💙 Azul</option>
-                                        <option value="green">💚 Esmeralda</option>
-                                        <option value="pink">💗 Rosa</option>
-                                        <option value="amber">💛 Âmbar</option>
-                                        <option value="gray">🖤 Grafite</option>
-                                    </select>
-                                </div>
-                                
-                                <div class="form-group" style="position: relative;">
-                                    <label for="botEmoji">Emoji</label>
-                                    <input type="text" id="botEmoji" placeholder="🤖" readonly required style="cursor: pointer; text-align: center; font-size: 18px;">
-                                    <div class="emoji-picker-container" id="emojiPicker" style="display: none; right: 0; left: auto;">
-                                        <span class="emoji-option">🤖</span>
-                                        <span class="emoji-option">💬</span>
-                                        <span class="emoji-option">✍</span>
-                                        <span class="emoji-option">👍</span>
-                                        <span class="emoji-option">🤞</span>
-                                        <span class="emoji-option">💇‍</span>
-                                        <span class="emoji-option">📚</span>
-                                        <span class="emoji-option">🏫</span>
-                                        <span class="emoji-option">🏡</span>
-                                        <span class="emoji-option">🎒</span>
-                                        <span class="emoji-option">🎓</span>
-                                        <span class="emoji-option">🌟</span>
-                                        <span class="emoji-option">✨</span>
-                                        <span class="emoji-option">💡</span>
-                                        <span class="emoji-option">🎼</span>
-                                        <span class="emoji-option">🔮</span>
-                                        <span class="emoji-option">👤</span>
-                                        <span class="emoji-option">👨‍🎓</span>
-                                        <span class="emoji-option">👩‍🎓</span>
-                                        <span class="emoji-option">🚀</span>
-                                        <span class="emoji-option">🐸</span>
-                                        <span class="emoji-option">🐱</span>
-                                        <span class="emoji-option">🐶</span>
-                                        <span class="emoji-option">🦊</span>
-                                        <span class="emoji-option">🐲</span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="form-group">
-                                <label>Regra do Financeiro</label>
-                                <div class="option-toggle-list">
-                                    <label class="option-toggle-item">
-                                        <input type="checkbox" id="showTodasParcelas">
-                                        <span>Exibir todas as parcelas em aberto (se desmarcado, mostra apenas a próxima a vencer)</span>
-                                    </label>
-                                    <label class="option-toggle-item">
-                                        <input type="checkbox" id="sendPixCopiaCola">
-                                        <span>Enviar Copia e Cola PIX quando disponível</span>
-                                    </label>
-                                </div>
-                            </div>
-                        </div>
-
                         <div class="admin-subcol">
                             <div class="form-group">
                                 <label>Opções Exibidas no Menu (Marque ao menos 1)</label>
@@ -258,6 +191,68 @@
                                 </div>
                             </div>
                         </div>
+
+                        <div class="admin-subcol">
+                            <div class="appearance-row">
+                                <div class="form-group">
+                                    <label for="themeSelect">Tema de Cores</label>
+                                    <select id="themeSelect" class="form-select" required>
+                                        <option value="indigo">💜 Roxo (Padrão)</option>
+                                        <option value="blue">💙 Azul</option>
+                                        <option value="green">💚 Esmeralda</option>
+                                        <option value="pink">💗 Rosa</option>
+                                        <option value="amber">💛 Âmbar</option>
+                                        <option value="gray">🖤 Grafite</option>
+                                    </select>
+                                </div>
+                                
+                                <div class="form-group" style="position: relative;">
+                                    <label for="botEmoji">Emoji</label>
+                                    <input type="text" id="botEmoji" placeholder="🤖" readonly required style="cursor: pointer; text-align: center; font-size: 18px;">
+                                    <div class="emoji-picker-container" id="emojiPicker" style="display: none; right: 0; left: auto;">
+                                        <span class="emoji-option">🤖</span>
+                                        <span class="emoji-option">💬</span>
+                                        <span class="emoji-option">✍</span>
+                                        <span class="emoji-option">👍</span>
+                                        <span class="emoji-option">💪</span>
+                                        <span class="emoji-option">📚</span>
+                                        <span class="emoji-option">🚀</span>
+                                        <span class="emoji-option">😉</span>
+                                        <span class="emoji-option">😀</span>
+                                        <span class="emoji-option">🙂</span>
+										<span class="emoji-option">☝‍🤓</span>
+                                        <span class="emoji-option">🧠</span>
+                                        <span class="emoji-option">🔮</span>
+                                        <span class="emoji-option">💡</span>
+                                        <span class="emoji-option">🎼</span>
+                                        <span class="emoji-option">❓</span>
+										<span class="emoji-option">❗‍</span>
+                                        <span class="emoji-option">🎓</span>
+                                        <span class="emoji-option">👨‍🎓</span>
+                                        <span class="emoji-option">👩‍🎓</span>
+                                        <span class="emoji-option">💇</span>
+                                        <span class="emoji-option">🏆</span>
+                                        <span class="emoji-option">🎧</span>
+                                        <span class="emoji-option">📞</span>
+                                        <span class="emoji-option">🐲</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="form-group">
+                                <label>Regra do Financeiro</label>
+                                <div class="option-toggle-list">
+                                    <label class="option-toggle-item">
+                                        <input type="checkbox" id="showTodasParcelas">
+                                        <span>Exibir todas as parcelas em aberto (se desmarcado, mostra apenas a próxima a vencer)</span>
+                                    </label>
+                                    <label class="option-toggle-item">
+                                        <input type="checkbox" id="sendPixCopiaCola">
+                                        <span>Enviar Copia e Cola PIX quando disponível</span>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </section>
@@ -272,10 +267,14 @@
                 </button>
 
                 <div class="admin-accordion-body">
+                    <p style="font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin: 0;">
+                        O widget adiciona um botão flutuante de atendimento do DKChatBot direto no site da sua escola! Personalize a posição e mensagem abaixo, depois envie o código para seu desenvolvedor.
+                    </p>
+
                     <div class="admin-horizontal-two-col">
                         <div class="admin-subcol">
                             <div class="widget-preview-box">
-                                <span style="font-size: 11px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px;">Pré-visualização ao vivo</span>
+                                <span style="font-size: 11px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px;">Simulação no site</span>
                                 <div id="widgetPreviewStage" class="widget-preview-stage">
                                     <div class="widget-preview-cluster">
                                         <div id="widgetPreviewBubble" class="widget-preview-bubble">Posso ajudar?</div>
@@ -299,19 +298,19 @@
                         </div>
 
                         <div class="admin-subcol" style="justify-content: center;">
-                            <div style="display: flex; flex-direction: column; gap: 10px;">
-                                <label style="font-size: 12px; font-weight: 700; color: var(--text-primary); text-transform: uppercase; letter-spacing: 0.5px;">Como Incorporar no seu Site</label>
-                                <p style="font-size: 12px; color: var(--text-secondary); line-height: 1.5; margin: 0;">
-                                    Cole antes de <code>&lt;/body&gt;</code> no HTML do seu site:
+                            <div class="widget-install-actions-box">
+                                <label style="font-size: 12px; font-weight: 700; color: var(--text-primary); text-transform: uppercase; letter-spacing: 0.5px;">Instalação no Site da Escola</label>
+                                <p style="font-size: 13px; color: var(--text-secondary); line-height: 1.55; margin: 0;">
+                                    Envie as instruções prontas para o desenvolvedor do site da sua escola ou copie diretamente o código de incorporação:
                                 </p>
-                                <div class="code-box-embed" style="background: #0f172a; color: #f8fafc; padding: 12px 14px; border-radius: 12px; font-family: 'Courier New', Courier, monospace; font-size: 12px; text-align: left; overflow: hidden; word-break: break-all; white-space: normal; border: 1px solid rgba(255,255,255,0.08); line-height: 1.5;">
-                                    &lt;script src="http://localhost:3000/widget.js"&gt;&lt;/script&gt;
-                                </div>
-                                <button type="button" id="copyWidgetCodeBtn" class="admin-btn btn-test" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 10px; font-size: 13px; font-weight: 600; cursor: pointer; border-radius: 10px; transition: all 0.2s; box-sizing: border-box;">
-                                    📋 Copiar Código do Widget
+                                <button type="button" id="copyDevInstructionsBtn" class="admin-btn btn-save" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 11px 14px; font-size: 13.5px; font-weight: 600; cursor: pointer; border-radius: 11px; box-sizing: border-box; margin: 2px 0 0 0;">
+                                    <span>📨 Copiar instruções para o desenvolvedor</span>
                                 </button>
-                                <a id="widgetTestLink" href="/" target="_blank" rel="noopener noreferrer" class="admin-btn btn-test" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 10px; text-decoration: none; background: rgba(79, 70, 229, 0.08); border-color: rgba(79, 70, 229, 0.2); color: #4f46e5; border-radius: 10px; font-weight: 600; font-size: 13px; text-align: center; box-sizing: border-box; transition: all 0.2s;">
-                                    <span>🖥️ Testar Widget em Nova Aba</span>
+                                <button type="button" id="copyWidgetCodeBtn" class="admin-btn btn-test" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 11px 14px; font-size: 13px; font-weight: 600; cursor: pointer; border-radius: 11px; transition: all 0.2s; box-sizing: border-box;">
+                                    <span>📋 Copiar código do Widget para incorporar</span>
+                                </button>
+                                <a id="widgetTestLink" href="/" target="_blank" rel="noopener noreferrer" class="admin-btn btn-test" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 11px 14px; text-decoration: none; background: rgba(79, 70, 229, 0.08); border-color: rgba(79, 70, 229, 0.2); color: #4f46e5; border-radius: 11px; font-weight: 600; font-size: 13px; text-align: center; box-sizing: border-box; transition: all 0.2s;">
+                                    <span>🖥️ Abrir chatbot da escola em nova aba</span>
                                 </a>
                             </div>
                         </div>
@@ -408,12 +407,12 @@
                 <button type="button" id="closeAddSchoolModalX" style="background: none; border: none; font-size: 22px; cursor: pointer; color: #64748b; line-height: 1;">&times;</button>
             </div>
             <p id="addSchoolModalDescription" style="font-size: 13px; color: #475569; line-height: 1.5; margin: 0 0 18px 0;">
-                Cole o Token da API DKSOFT da escola. A conexão e as permissões necessárias serão validadas automaticamente ao adicionar.
+                Cole o DK-TOKEN da escola. A conexão e as permissões necessárias serão validadas automaticamente ao adicionar.
             </p>
 
             <form id="addSchoolForm" onsubmit="event.preventDefault();" style="display: flex; flex-direction: column; gap: 14px;">
                 <div class="form-group" style="gap: 5px;">
-                    <label for="newSchoolToken" style="font-size: 12px; font-weight: 600;">Token da API DKSOFT *</label>
+                    <label for="newSchoolToken" style="font-size: 12px; font-weight: 600;">DK-TOKEN *</label>
                     <input type="text" id="newSchoolToken" placeholder="Cole aqui o Token da API DKSOFT" required style="font-family: monospace; font-size: 13px;">
                 </div>
 
@@ -427,7 +426,7 @@
                     <summary style="font-size: 12px; color: var(--text-secondary);">⚙️ Personalizar link de interessados (automático do DKSoft)</summary>
                     <div class="form-group" style="gap: 5px; margin-top: 10px;">
                         <label for="newSchoolCadastroLink" style="font-size: 11px; font-weight: 600;">Link para Cadastro de Interessados</label>
-                        <input type="text" id="newSchoolCadastroLink" placeholder="Automático do DKSoft se vazio">
+                        <input type="text" id="newSchoolCadastroLink" placeholder="Se deixar vazio, usa o link automático do DKSoft">
                     </div>
                 </details>
 
@@ -481,6 +480,6 @@
         </div>
     </div>
 
-    <script src="/admin/painel.js?v=3"></script>
+    <script src="/admin/painel.js?v=5"></script>
 </body>
 </html>
