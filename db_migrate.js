@@ -111,6 +111,36 @@ async function main() {
             console.log('Column enviar_pix_copia_cola already exists.');
         }
 
+        console.log('Checking if table auth_sessions exists...');
+        await connection.execute(`
+            CREATE TABLE IF NOT EXISTS auth_sessions (
+                id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                session_id VARCHAR(64) NOT NULL UNIQUE,
+                token_hash CHAR(64) NOT NULL UNIQUE,
+                id_atendimento INT NOT NULL,
+                school_hash VARCHAR(64) NOT NULL,
+                origin VARCHAR(20) NOT NULL DEFAULT 'admin',
+                ip_address VARCHAR(64) DEFAULT NULL,
+                user_agent VARCHAR(255) DEFAULT NULL,
+                revoked TINYINT(1) NOT NULL DEFAULT 0,
+                revoked_reason VARCHAR(100) DEFAULT NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                last_seen_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                expires_at DATETIME NOT NULL,
+                INDEX idx_auth_sessions_school (id_atendimento, revoked),
+                INDEX idx_auth_sessions_expires (expires_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+        `);
+        console.log('Table auth_sessions checked/created successfully.');
+
+        if (!columnNames.includes('enviar_pix_copia_cola')) {
+            console.log('Adding column enviar_pix_copia_cola...');
+            await connection.execute('ALTER TABLE escola_configs ADD COLUMN enviar_pix_copia_cola TINYINT(1) DEFAULT 0');
+            console.log('Column enviar_pix_copia_cola added successfully.');
+        } else {
+            console.log('Column enviar_pix_copia_cola already exists.');
+        }
+
         console.log('Checking if table franquia_escolas exists...');
         await connection.execute(`
             CREATE TABLE IF NOT EXISTS franquia_escolas (

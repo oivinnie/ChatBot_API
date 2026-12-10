@@ -336,11 +336,12 @@ async function removeSchool(req, res) {
         await sessionModel.clearOptionsCache(updatedConfig);
 
         if (result.principalChanged && result.newPrincipalId && result.newPrincipalHash) {
-            const nextToken = adminAuthService.createSessionToken({
+            await adminAuthService.issueAdminSession(req, res, {
                 id_atendimento: result.newPrincipalId,
-                hash: result.newPrincipalHash
+                hash: result.newPrincipalHash,
+                origin: 'admin',
+                revokeCurrent: true
             });
-            adminAuthService.setAdminSessionCookie(res, nextToken, req);
         }
 
         return res.json({

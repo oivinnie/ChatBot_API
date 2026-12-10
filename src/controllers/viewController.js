@@ -13,15 +13,14 @@ function setNoStoreHeaders(res) {
     res.setHeader('Expires', '0');
 }
 
-function hasValidAdminSession(req) {
-    const token = adminAuthService.extractSessionToken(req);
-    return Boolean(adminAuthService.verifySessionToken(token));
-}
-
-function renderAdminLogin(req, res) {
+async function renderAdminLogin(req, res) {
     setNoStoreHeaders(res);
-    if (hasValidAdminSession(req)) {
+    const check = await adminAuthService.verifyActiveSession(req);
+    if (check.valid) {
         return res.redirect('/admin/painel');
+    }
+    if (check.hadCookie) {
+        adminAuthService.clearAdminSessionCookie(res, req);
     }
     return res.sendFile(path.join(env.ROOT_DIR, 'src', 'views', 'admin-login.html'));
 }
@@ -32,18 +31,27 @@ function renderAdminLoginJs(req, res) {
     return res.sendFile(path.join(env.ROOT_DIR, 'src', 'views', 'admin-login.js'));
 }
 
-function renderAdminPanel(req, res) {
+async function renderAdminPanel(req, res) {
     setNoStoreHeaders(res);
-    if (!hasValidAdminSession(req)) {
+    const check = await adminAuthService.verifyActiveSession(req);
+    if (!check.valid) {
+        if (check.hadCookie) {
+            adminAuthService.clearAdminSessionCookie(res, req);
+            return res.redirect('/admin?expired=1');
+        }
         return res.redirect('/admin');
     }
     return res.sendFile(path.join(env.ROOT_DIR, 'src', 'views', 'admin-panel.html'));
 }
 
-function renderAdminPanelJs(req, res) {
+async function renderAdminPanelJs(req, res) {
     setNoStoreHeaders(res);
-    if (!hasValidAdminSession(req)) {
-        return res.status(401).type('application/javascript').send('window.location.replace("/admin");');
+    const check = await adminAuthService.verifyActiveSession(req);
+    if (!check.valid) {
+        if (check.hadCookie) {
+            adminAuthService.clearAdminSessionCookie(res, req);
+        }
+        return res.status(401).type('application/javascript').send('window.location.replace("/admin?expired=1");');
     }
     res.type('application/javascript');
     return res.sendFile(path.join(env.ROOT_DIR, 'src', 'views', 'admin-panel.js'));

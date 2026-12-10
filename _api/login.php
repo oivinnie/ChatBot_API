@@ -165,6 +165,12 @@ try {
         $hash = hash('sha256', $idCliente . '_' . $nomeFantasia . '_' . $cleanInputDoc);
     }
 
+    $sessionData = dkApiCreateSession($idCliente, $hash, [
+        'origin' => 'api',
+        'ttl_seconds' => $input['ttl_seconds'] ?? null,
+        'revoke_previous' => !empty($input['revoke_previous']),
+    ]);
+
     $schoolPayload = [
         'id_atendimento' => $idCliente,
         'id_cliente' => $idCliente,
@@ -182,6 +188,11 @@ try {
         'nome_fantasia' => $nomeFantasia,
         'cnpj' => $cnpjOriginal,
         'hash' => $hash,
+        'session_token' => $sessionData['token'],
+        'session_id' => $sessionData['session_id'],
+        'session_expires_at' => $sessionData['expires_at'],
+        'session_ttl_seconds' => $sessionData['ttl_seconds'],
+        'session' => $sessionData,
         'data' => $schoolPayload
     ]);
 } catch (Throwable $err) {

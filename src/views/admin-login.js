@@ -10,6 +10,17 @@ const loginValidateBtn = document.getElementById('loginValidateBtn');
 const howToFindTrigger = document.getElementById('howToFindTrigger');
 const closeHowToFindBtn = document.getElementById('closeHowToFindBtn');
 const howToFindModal = document.getElementById('howToFindModal');
+const sessionExpiredBanner = document.getElementById('sessionExpiredBanner');
+
+(function checkExpiredQueryNotice() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('expired') === '1') {
+        if (sessionExpiredBanner) {
+            sessionExpiredBanner.style.display = 'block';
+        }
+        window.history.replaceState(null, '', window.location.pathname);
+    }
+})();
 
 function escapeHtml(str) {
     if (!str) return '';

@@ -146,17 +146,20 @@ async function validateSchool(req, res) {
         await schoolModel.getSchoolConfig(hash);
         whatsappService.ensureDisconnectedStatus(hash);
 
-        const sessionToken = adminAuthService.createSessionToken({
+        const issuedSession = await adminAuthService.issueAdminSession(req, res, {
             id_atendimento: schoolDetails.id_atendimento,
-            hash
+            hash,
+            origin: 'admin',
+            revokeCurrent: true
         });
-        adminAuthService.setAdminSessionCookie(res, sessionToken, req);
 
         return res.json({
             success: true,
             id_atendimento: schoolDetails.id_atendimento,
             nome_fantasia: schoolDetails.nome_fantasia,
-            hash: hash
+            hash: hash,
+            session_id: issuedSession.session_id,
+            session_expires_at: issuedSession.expires_at
         });
     } catch (err) {
         console.error('Erro na validação da escola:', err);
@@ -176,21 +179,59 @@ async function validateSchool(req, res) {
     }
 }
 
-function getSessionStatus(req, res) {
-    const token = adminAuthService.extractSessionToken(req);
-    const session = adminAuthService.verifySessionToken(token);
-    if (!session) {
-        return res.json({ authenticated: false });
+async function getSessionStatus(req, res) {
+    const check = await adminAuthService.verifyActiveSession(req);
+    if (!check.valid || !check.session) {
+        if (check.hadCookie) {
+            adminAuthService.clearAdminSessionCookie(res, req);
+        }
+        return res.json({
+            authenticated: false,
+            relogin_required: true,
+            reason: check.reason || 'NO_TOKEN'
+        });
     }
     return res.json({
         authenticated: true,
-        id_atendimento: session.sid
+        relogin_required: false,
+        id_atendimento: check.session.sid,
+        session_id: check.session.jti,
+        expires_at: check.session.expiresAt
     });
 }
 
-function logoutSchool(req, res) {
+async function logoutSchool(req, res) {
+    try {
+        await adminAuthService.revokeSessionByRequest(req, 'logout');
+    } catch (err) {
+        console.warn('[Logout] Aviso ao revogar sessão no banco:', err.message);
+    }
     adminAuthService.clearAdminSessionCookie(res, req);
     return res.json({ success: true });
+}
+
+async function revokeSchoolSessions(req, res) {
+    const body = req.body || {};
+    try {
+        const result = await adminAuthService.revokeSessions({
+            sessionId: body.session_id || '',
+            sessionToken: body.session_token || '',
+            idAtendimento: body.id_atendimento !== undefined ? body.id_atendimento : body.id_escola,
+            scope: body.scope || 'all',
+            revokeAll: body.revoke_all === true || body.revoke_all === 'true' || body.revoke_all === 1,
+            reason: body.reason || 'forced_relogin'
+        });
+        return res.json({
+            success: true,
+            revoked_count: result.revokedCount,
+            message: 'Sessões encerradas com sucesso. Novo login será exigido.'
+        });
+    } catch (err) {
+        return res.status(400).json({
+            success: false,
+            error: err.message || 'Falha ao revogar sessões.'
+        });
+    }
 }
 
 module.exports = {
@@ -199,6 +240,7 @@ module.exports = {
     validateSchool,
     getSessionStatus,
     logoutSchool,
+    revokeSchoolSessions,
     validateSchoolCentral,
     stripMask
 };

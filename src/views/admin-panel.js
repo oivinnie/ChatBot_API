@@ -198,13 +198,13 @@ function updateWidgetPreview() {
     }
 }
 
-function redirectToLogin() {
+function redirectToLogin(expired = true) {
     if (waPollingTimer) {
         clearInterval(waPollingTimer);
         waPollingTimer = null;
     }
     localStorage.removeItem('school_hash');
-    window.location.replace('/admin');
+    window.location.replace(expired ? '/admin?expired=1' : '/admin');
 }
 
 function handleAuthFailure(response) {
@@ -2421,10 +2421,34 @@ function copyInputText(inputId, btnElement) {
 }
 window.copyInputText = copyInputText;
 
-// Garante revalidação ao voltar pelo histórico (bfcache) após logout
+// Garante revalidação ao voltar pelo histórico (bfcache) ou ao retomar foco na aba após inatividade/revogação
 window.addEventListener('pageshow', (e) => {
     if (e.persisted) {
         window.location.reload();
+    }
+});
+
+async function revalidateActiveSessionOnFocus() {
+    if (!hash) return;
+    try {
+        const res = await fetch('/api/escola/session');
+        if (res.status === 401) {
+            redirectToLogin(true);
+            return;
+        }
+        const data = await res.json().catch(() => ({}));
+        if (!data || data.authenticated !== true) {
+            redirectToLogin(true);
+        }
+    } catch (err) {
+        // Ignora oscilação momentânea de rede
+    }
+}
+
+window.addEventListener('focus', revalidateActiveSessionOnFocus);
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+        revalidateActiveSessionOnFocus();
     }
 });
 
