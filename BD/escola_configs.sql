@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS `escola_configs` (
   `show_validador` tinyint(1) DEFAULT 1,
   `show_interessados` tinyint(1) DEFAULT 1,
   `show_todas_parcelas` tinyint(1) DEFAULT 1,
+  `enviar_pix_copia_cola` tinyint(1) DEFAULT 0,
   `atendimento_numero` varchar(50) DEFAULT '',
   `widget_position` varchar(20) DEFAULT 'right',
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),

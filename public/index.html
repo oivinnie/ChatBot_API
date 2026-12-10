@@ -6,56 +6,104 @@
     <meta name="darkreader-lock">
     <meta name="color-scheme" content="light only">
     <title>Assistente Virtual - DKSOFT</title>
-    <link rel="stylesheet" href="style.css?v=11">
+    <link rel="stylesheet" href="style.css?v=12">
 	<link rel="icon" href="/favicon.ico?v=2" type="image/x-icon">
 </head>
 <body class="chat-page">
-    <div class="demo-stage">
-        <a href="/admin" id="demoAdminBtn" class="demo-admin-btn" title="Ir para o Painel Administrativo">
-            <span>⚙️</span>
-            <span>Painel Admin</span>
-        </a>
+    <div class="demo-layout">
+        <aside id="demoInfoPanel" class="demo-info-panel" aria-label="Informações da demonstração">
+            <div class="demo-info-card">
+                <div class="demo-info-alert">
+                    <span class="demo-info-alert-badge">⚠️ Atenção</span>
+                    <p>Essa página é uma demonstração do chatbot e retorna só os dados do aluno de teste.</p>
+                </div>
 
-        <div id="demoCollapsedHint" class="demo-collapsed-hint" aria-live="polite">
-            <div class="demo-collapsed-card">
-                <div class="demo-collapsed-icon">💬</div>
-                <p class="demo-collapsed-title">Chat recolhido</p>
-                <p class="demo-collapsed-subtitle">Clique no widget para reabrir</p>
+                <div class="demo-search-box">
+                    <span class="demo-search-label">Pesquise por:</span>
+                    <div class="demo-search-values">
+                        <button type="button" class="demo-copy-pill" data-copy="PEDRO HENRIQUE" title="Clique para copiar">
+                            <strong>PEDRO HENRIQUE</strong>
+                            <span class="demo-copy-hint">📋</span>
+                        </button>
+                        <button type="button" class="demo-copy-pill" data-copy="pedrohenrique@gmail.com" title="Clique para copiar">
+                            <span>pedrohenrique@gmail.com</span>
+                            <span class="demo-copy-hint">📋</span>
+                        </button>
+                    </div>
+                    <span class="demo-search-caption">para visualizar o funcionamento.</span>
+                </div>
+
+                <p class="demo-admin-cta">
+                    Para configurar o chatbot da sua escola, acesse o <a href="/admin">Painel Admin</a>.
+                </p>
             </div>
-        </div>
 
-        <div class="container">
-            <!-- Header -->
-            <header class="header">
-                <div class="header-info">
-                    <div class="header-logo">🤖</div>
-                    <div class="header-title">
-                        <h1>Assistente da escola</h1>
-                        <p>Online</p>
+            <div class="demo-info-card demo-credentials-card">
+                <div class="demo-credentials-title">🎓 Credenciais do Portal do Aluno</div>
+                <div class="demo-credentials-grid">
+                    <button type="button" class="demo-credential-item demo-copy-pill" data-copy="248" title="Clique para copiar o código">
+                        <span class="demo-credential-label">Código do Aluno:</span>
+                        <strong class="demo-credential-value">248</strong>
+                    </button>
+                    <button type="button" class="demo-credential-item demo-copy-pill" data-copy="2010" title="Clique para copiar a senha">
+                        <span class="demo-credential-label">Senha:</span>
+                        <strong class="demo-credential-value">2010</strong>
+                    </button>
+                </div>
+            </div>
+        </aside>
+
+        <div class="demo-stage">
+            <a href="/admin" id="demoAdminBtn" class="demo-admin-btn" title="Ir para o Painel Administrativo">
+                <span>⚙️</span>
+                <span>Painel Admin</span>
+            </a>
+
+            <div class="demo-chat-area">
+                <div id="demoCollapsedHint" class="demo-collapsed-hint" aria-live="polite">
+                    <div class="demo-collapsed-card">
+                        <div class="demo-collapsed-icon">💬</div>
+                        <p class="demo-collapsed-title">Chat recolhido</p>
+                        <p class="demo-collapsed-subtitle">Clique no widget para reabrir</p>
                     </div>
                 </div>
-            </header>
 
-            <!-- Corpo do Chat -->
-            <main class="chat-log" id="chatLog">
-                <!-- As mensagens serão inseridas dinamicamente aqui -->
-            </main>
+                <div class="container">
+                    <!-- Header -->
+                    <header class="header">
+                        <div class="header-info">
+                            <div class="header-logo">🤖</div>
+                            <div class="header-title">
+                                <h1>Assistente da escola</h1>
+                                <p>Online</p>
+                            </div>
+                        </div>
+                    </header>
 
-            <!-- Barra de Digitação -->
-            <footer class="input-area">
-                <input type="text" id="userInput" class="input-field" placeholder="Digite sua mensagem aqui..." autocomplete="off">
-                <button id="sendBtn" class="send-btn" title="Enviar Mensagem">
-                    <svg viewBox="0 0 24 24">
-                        <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"></path>
-                    </svg>
-                </button>
-            </footer>
+                    <!-- Corpo do Chat -->
+                    <main class="chat-log" id="chatLog">
+                        <!-- As mensagens serão inseridas dinamicamente aqui -->
+                    </main>
+
+                    <!-- Barra de Digitação -->
+                    <footer class="input-area">
+                        <input type="text" id="userInput" class="input-field" placeholder="Digite sua mensagem aqui..." autocomplete="off">
+                        <button id="sendBtn" class="send-btn" title="Enviar Mensagem">
+                            <svg viewBox="0 0 24 24">
+                                <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"></path>
+                            </svg>
+                        </button>
+                    </footer>
+                </div>
+            </div>
+
+            <div id="demoWidgetBubble" class="demo-widget-bubble">Posso ajudar?</div>
+            <button type="button" id="demoWidgetLauncher" class="demo-widget-launcher" title="Recolher chat" aria-label="Recolher chat">✕</button>
         </div>
-
-        <div id="demoWidgetBubble" class="demo-widget-bubble">Posso ajudar?</div>
-        <button type="button" id="demoWidgetLauncher" class="demo-widget-launcher" title="Recolher chat" aria-label="Recolher chat">✕</button>
     </div>
 
-    <script src="app.js?v=6"></script>
+    <a href="https://www.dksoft.com.br" target="_blank" rel="noopener noreferrer" id="demoHelpBtn" class="demo-help-btn" title="Ajuda - DKSoft" aria-label="Ajuda - DKSoft">?</a>
+
+    <script src="app.js?v=7"></script>
 </body>
 </html>

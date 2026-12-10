@@ -12,8 +12,8 @@ const SCHOOL_ACCESS_ERRORS = {
     NOT_FOUND: 'ID da escola não localizado.',
     INVALID_DOC: 'CPF/CNPJ incorreto. Preencha como está no menu "Configurações -> Dados da Empresa" do DKSoft. \n\nSe tiver dúvidas, entre em contato com o suporte.',
     CB001: 'Licença inativa, não foi possível entrar. Entre em contato com o suporte. (Código CB001)',
-    CB002: 'Licença local, não foi possível entrar. Entre em contato com o suporte. (Código CB002)',
-    CB003: 'DK WhatsApp, não foi possível entrar. Entre em contato com o suporte. (Código CB003)'
+    CB002: 'DK WhatsApp inativo, não foi possível entrar. Entre em contato com o suporte. (Código CB002)',
+    CB003: 'Licença local, não foi possível entrar. Entre em contato com o suporte. (Código CB003)'
 };
 
 function stripMask(value) {
@@ -33,7 +33,7 @@ function getClientLicenseError(client) {
         return SCHOOL_ACCESS_ERRORS.CB002;
     }
 
-    const dkapp = (client.dkapp || '').toString().trim().toUpperCase();
+    const dkapp = (client.dkonline || '').toString().trim().toUpperCase();
     if (dkapp !== 'S') {
         return SCHOOL_ACCESS_ERRORS.CB003;
     }
@@ -134,6 +134,7 @@ async function validateSchool(req, res) {
             show_validador: true,
             show_interessados: true,
             show_todas_parcelas: true,
+            enviar_pix_copia_cola: false,
             widget_position: 'right',
             widget_text: 'Posso ajudar?',
             cadastro_interessados_link: '',

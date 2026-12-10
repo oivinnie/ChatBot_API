@@ -55,6 +55,7 @@ let hash = '';
 const addSchoolBtn = document.getElementById('addSchoolBtn');
 const schoolsCountBadge = document.getElementById('schoolsCountBadge');
 const franchiseModeBadge = document.getElementById('franchiseModeBadge');
+const collapsedSchoolIdsEl = document.getElementById('collapsedSchoolIds');
 const franchiseNameGroup = document.getElementById('franchiseNameGroup');
 const franchiseNameInput = document.getElementById('franchiseName');
 const schoolsToolbar = document.getElementById('schoolsToolbar');
@@ -71,6 +72,7 @@ const showValidador = document.getElementById('showValidador');
 const showPortalAluno = document.getElementById('showPortalAluno');
 const showInteressados = document.getElementById('showInteressados');
 const showTodasParcelas = document.getElementById('showTodasParcelas');
+const sendPixCopiaCola = document.getElementById('sendPixCopiaCola');
 
 const widgetPosition = document.getElementById('widgetPosition');
 const widgetText = document.getElementById('widgetText');
@@ -202,7 +204,8 @@ function disableConfigFields(disabled) {
         addSchoolBtn, franchiseNameInput, schoolSearchInput,
         themeSelect, botEmoji, showFinanceiro,
         showBoletim,
-        showValidador, showPortalAluno, showInteressados, showTodasParcelas, widgetPosition, widgetText, saveBtn,
+        showValidador, showPortalAluno, showInteressados, showTodasParcelas, sendPixCopiaCola,
+        widgetPosition, widgetText, saveBtn,
         document.getElementById('waRefreshBtn'), document.getElementById('waDisconnectBtn')
     ];
     fields.forEach(field => {
@@ -280,6 +283,51 @@ function updateHeaderTitle() {
     }
 }
 
+function setAccordionCardExpanded(cardEl, expanded) {
+    if (!cardEl) return;
+    const isExpanded = Boolean(expanded);
+    cardEl.classList.toggle('expanded', isExpanded);
+    const trigger = cardEl.querySelector('.admin-accordion-trigger');
+    if (trigger) {
+        trigger.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+    }
+}
+
+document.querySelectorAll('[data-accordion-card]').forEach((cardEl) => {
+    const trigger = cardEl.querySelector('.admin-accordion-trigger');
+    if (!trigger) return;
+    trigger.addEventListener('click', () => {
+        const nextState = !cardEl.classList.contains('expanded');
+        setAccordionCardExpanded(cardEl, nextState);
+    });
+});
+
+function renderCollapsedSchoolIds() {
+    if (!collapsedSchoolIdsEl) return;
+    collapsedSchoolIdsEl.innerHTML = '';
+
+    if (!Array.isArray(schoolsData) || schoolsData.length === 0) {
+        const emptySpan = document.createElement('span');
+        emptySpan.className = 'collapsed-school-id-empty';
+        emptySpan.textContent = 'Nenhuma escola adicionada';
+        collapsedSchoolIdsEl.appendChild(emptySpan);
+        return;
+    }
+
+    schoolsData.forEach((school, idx) => {
+        const rawId = String(
+            school.id_atendimento_vinculado ||
+            school.codigo_empresa ||
+            (schoolsData.length === 1 ? primarySchoolInfo.id_atendimento : '') ||
+            ''
+        ).trim();
+        const pill = document.createElement('span');
+        pill.className = 'collapsed-school-id-pill';
+        pill.textContent = rawId ? `ID ${rawId}` : `#${idx + 1}`;
+        collapsedSchoolIdsEl.appendChild(pill);
+    });
+}
+
 function renderSchoolsSection(options = {}) {
     if (schoolsCountBadge) {
         schoolsCountBadge.textContent = String(schoolsData.length);
@@ -307,6 +355,7 @@ function renderSchoolsSection(options = {}) {
         }
     }
 
+    renderCollapsedSchoolIds();
     renderSchoolsListOnly();
     updateHeaderTitle();
 }
@@ -649,6 +698,7 @@ async function loadConfig() {
         if (showPortalAluno) showPortalAluno.checked = config.show_plataforma !== false;
         if (showInteressados) showInteressados.checked = config.show_interessados !== false;
         if (showTodasParcelas) showTodasParcelas.checked = config.show_todas_parcelas !== false;
+        if (sendPixCopiaCola) sendPixCopiaCola.checked = Boolean(config.enviar_pix_copia_cola);
 
         if (widgetPosition) widgetPosition.value = config.widget_position || 'right';
         if (widgetText) widgetText.value = config.widget_text || 'Posso ajudar?';
@@ -674,6 +724,7 @@ async function loadConfig() {
             const infoData = await infoResponse.json();
             if (infoData.id_atendimento) primarySchoolInfo.id_atendimento = infoData.id_atendimento;
             if (infoData.nome_fantasia) primarySchoolInfo.nome_fantasia = infoData.nome_fantasia;
+            renderCollapsedSchoolIds();
             updateHeaderTitle();
         } catch (infoErr) {
             console.error('Erro ao carregar detalhes da empresa no cabeçalho:', infoErr);
@@ -1018,11 +1069,13 @@ async function saveConfig() {
     if (schoolsData.length >= 2 && franchiseNameInput) {
         const trimmedName = franchiseNameInput.value.trim();
         if (!trimmedName) {
+            setAccordionCardExpanded(franchiseNameInput.closest('[data-accordion-card]'), true);
             showAlert('error', 'Preencha o Nome da Franquia para exibir no chatbot.');
             franchiseNameInput.focus();
             return;
         }
         if (trimmedName.length > 20) {
+            setAccordionCardExpanded(franchiseNameInput.closest('[data-accordion-card]'), true);
             showAlert('error', 'O Nome da Franquia deve ter no máximo 20 caracteres.');
             franchiseNameInput.focus();
             return;
@@ -1048,6 +1101,7 @@ async function saveConfig() {
         show_plataforma: showPortalAluno ? showPortalAluno.checked : true,
         show_interessados: showInteressados ? showInteressados.checked : true,
         show_todas_parcelas: showTodasParcelas ? showTodasParcelas.checked : true,
+        enviar_pix_copia_cola: sendPixCopiaCola ? sendPixCopiaCola.checked : false,
         widget_position: widgetPosition ? widgetPosition.value : 'right',
         widget_text: widgetText ? widgetText.value : 'Posso ajudar?'
     };
@@ -1122,7 +1176,7 @@ if (franchiseNameInput) {
         markDirty(true);
     });
 }
-[showFinanceiro, showBoletim, showValidador, showPortalAluno, showInteressados, showTodasParcelas].forEach(cb => {
+[showFinanceiro, showBoletim, showValidador, showPortalAluno, showInteressados, showTodasParcelas, sendPixCopiaCola].forEach(cb => {
     if (cb) cb.addEventListener('change', () => markDirty(true));
 });
 if (widgetPosition) {
@@ -1244,6 +1298,7 @@ const waIconContainer = document.getElementById('waIconContainer');
 const waDisconnectBtn = document.getElementById('waDisconnectBtn');
 const waRefreshBtn = document.getElementById('waRefreshBtn');
 const waActivateBtn = document.getElementById('waActivateBtn');
+const waCollapsedStatusBadge = document.getElementById('waCollapsedStatusBadge');
 const waPhonePairWrap = document.getElementById('waPhonePairWrap');
 const waTogglePhonePairBtn = document.getElementById('waTogglePhonePairBtn');
 const waPhonePairForm = document.getElementById('waPhonePairForm');
@@ -1288,6 +1343,15 @@ if (waClosePhonePairBtn) {
     });
 }
 
+function setWaCollapsedStatus(state, label) {
+    if (!waCollapsedStatusBadge) return;
+    waCollapsedStatusBadge.className = 'wa-collapsed-status-badge';
+    if (state) {
+        waCollapsedStatusBadge.classList.add(`wa-state-${state}`);
+    }
+    waCollapsedStatusBadge.textContent = label;
+}
+
 async function checkWhatsAppStatus() {
     if (!hash || isRequestingPairing) return;
     try {
@@ -1296,6 +1360,7 @@ async function checkWhatsAppStatus() {
         const data = await response.json();
         
         if (data.status === 'INITIALIZING') {
+            setWaCollapsedStatus('pending', '⏳ Inicializando');
             if (waStatusText) {
                 waStatusText.textContent = 'Inicializando WhatsApp...';
                 waStatusText.style.color = 'var(--text-primary)';
@@ -1310,6 +1375,7 @@ async function checkWhatsAppStatus() {
             if (waActivateBtn) waActivateBtn.style.display = 'none';
             setPhonePairWrapVisible(false);
         } else if (data.status === 'PAIRING_READY') {
+            setWaCollapsedStatus('pending', '🟡 Digite o código');
             if (waStatusText) {
                 waStatusText.textContent = 'Digite o código abaixo no WhatsApp do seu celular';
                 waStatusText.style.color = '#d97706';
@@ -1330,6 +1396,7 @@ async function checkWhatsAppStatus() {
             if (waActivateBtn) waActivateBtn.style.display = 'none';
             setPhonePairWrapVisible(false, { resetExpanded: true });
         } else if (data.status === 'QR_READY') {
+            setWaCollapsedStatus('pending', '🟡 Aguardando leitura');
             if (waStatusText) {
                 waStatusText.textContent = 'Aguardando leitura do QR Code... Se já conectou no celular, aguarde.';
                 waStatusText.style.color = '#d97706';
@@ -1352,6 +1419,7 @@ async function checkWhatsAppStatus() {
             if (waDisconnectBtn) waDisconnectBtn.style.display = 'none';
             if (waActivateBtn) waActivateBtn.style.display = 'none';
         } else if (data.status === 'CONNECTED') {
+            setWaCollapsedStatus('connected', '🟢 Conectado');
             let infoText = 'WhatsApp Conectado! Chatbot ativo.';
             if (data.info && data.info.pushname) {
                 infoText = `Conectado como: <strong>${escapeHtml(data.info.pushname)}</strong> (${escapeHtml(data.info.wid || '')})`;
@@ -1370,6 +1438,7 @@ async function checkWhatsAppStatus() {
             if (waActivateBtn) waActivateBtn.style.display = 'none';
             setPhonePairWrapVisible(false, { resetExpanded: true });
         } else {
+            setWaCollapsedStatus('disconnected', '🔴 Desconectado');
             if (waStatusText) {
                 waStatusText.textContent = 'Desconectado';
                 waStatusText.style.color = '#ef4444';

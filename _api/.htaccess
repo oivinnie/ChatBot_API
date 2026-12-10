@@ -1,0 +1,18 @@
+# Preserva o header Authorization em ambientes Apache + PHP-FPM / FastCGI
+<IfModule mod_setenvif.c>
+    SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
+</IfModule>
+
+# Impede listagem de diretório
+Options -Indexes
+
+# Bloqueia acesso HTTP direto a arquivos internos de configuração e .env
+<FilesMatch "^(\.env.*|config\.php)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>

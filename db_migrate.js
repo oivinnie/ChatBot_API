@@ -103,6 +103,14 @@ async function main() {
             console.log('Column show_plataforma already exists.');
         }
 
+        if (!columnNames.includes('enviar_pix_copia_cola')) {
+            console.log('Adding column enviar_pix_copia_cola...');
+            await connection.execute('ALTER TABLE escola_configs ADD COLUMN enviar_pix_copia_cola TINYINT(1) DEFAULT 0');
+            console.log('Column enviar_pix_copia_cola added successfully.');
+        } else {
+            console.log('Column enviar_pix_copia_cola already exists.');
+        }
+
         console.log('Checking if table franquia_escolas exists...');
         await connection.execute(`
             CREATE TABLE IF NOT EXISTS franquia_escolas (

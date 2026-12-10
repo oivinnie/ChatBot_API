@@ -114,6 +114,7 @@ async function getConfig(req, res) {
                 show_plataforma: school.show_plataforma !== false,
                 show_interessados: school.show_interessados,
                 show_todas_parcelas: school.show_todas_parcelas,
+                enviar_pix_copia_cola: Boolean(school.enviar_pix_copia_cola),
                 atendimento_numero: school.atendimento_numero,
                 widget_position: school.widget_position,
                 widget_text: school.widget_text
@@ -137,6 +138,8 @@ async function getConfig(req, res) {
             show_validador: true,
             show_plataforma: true,
             show_interessados: true,
+            show_todas_parcelas: true,
+            enviar_pix_copia_cola: false,
             atendimento_numero: '',
             widget_position: 'right'
         });
@@ -376,6 +379,7 @@ async function saveConfig(req, res) {
         show_plataforma,
         show_interessados,
         show_todas_parcelas,
+        enviar_pix_copia_cola,
         atendimento_numero,
         widget_position,
         widget_text
@@ -407,6 +411,7 @@ async function saveConfig(req, res) {
             show_plataforma: (show_plataforma !== undefined ? show_plataforma !== false : (req.body.show_portal_aluno !== undefined ? req.body.show_portal_aluno !== false : (config.show_plataforma !== false))),
             show_interessados: show_interessados !== false,
             show_todas_parcelas: show_todas_parcelas !== false,
+            enviar_pix_copia_cola: Boolean(enviar_pix_copia_cola),
             atendimento_numero: atendimento_numero !== undefined ? atendimento_numero : (config.atendimento_numero || ''),
             widget_position: widget_position || 'right',
             widget_text: widget_text || 'Posso ajudar?'

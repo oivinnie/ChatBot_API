@@ -6,7 +6,7 @@
     <meta name="darkreader-lock">
     <meta name="color-scheme" content="light only">
     <title>Painel de Configuração - DKChatBot</title>
-    <link rel="stylesheet" href="/style.css?v=11">
+    <link rel="stylesheet" href="/style.css?v=13">
     <link rel="icon" href="/favicon.ico?v=2" type="image/x-icon">
     <script>
         (function blockDarkReader() {
@@ -110,202 +110,236 @@
             </div>
         </div>
 
-        <!-- Form de Configurações -->
-        <form id="configForm" onsubmit="event.preventDefault();" style="display: flex; flex-direction: column; gap: 18px;">
+        <!-- Form de Configurações (Seções Horizontais Recolhíveis) -->
+        <form id="configForm" onsubmit="event.preventDefault();" class="admin-accordion-stack">
             
-            <!-- BLOCO SUPERIOR: ESCOLAS & FRANQUIA -->
-            <section class="schools-section">
-                <div class="schools-section-header">
-                    <div class="schools-section-title-group">
-                        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                            <span style="font-size: 16px; font-weight: 700; color: var(--text-primary);">🏫 1. Escolas & Franquia</span>
-                            <span id="schoolsCountBadge" class="schools-count-badge">0</span>
-                            <span id="franchiseModeBadge" class="franchise-mode-pill" style="display: none;">🏢 Modo Franquia Ativo</span>
-                        </div>
+            <!-- CARD 1: ESCOLAS & FRANQUIA -->
+            <section class="admin-accordion-card" id="accordionCardSchools" data-accordion-card>
+                <button type="button" class="admin-accordion-trigger" aria-expanded="false">
+                    <div class="admin-accordion-title-wrap">
+                        <span class="admin-accordion-title">🏫 1. Escolas &amp; Franquia</span>
+                        <span id="schoolsCountBadge" class="schools-count-badge">0</span>
+                        <span id="franchiseModeBadge" class="franchise-mode-pill" style="display: none;">🏢 Modo Franquia Ativo</span>
+                        <div id="collapsedSchoolIds" class="collapsed-school-ids"></div>
+                    </div>
+                    <span class="admin-accordion-chevron" aria-hidden="true">▾</span>
+                </button>
+
+                <div class="admin-accordion-body">
+                    <div class="schools-section-header">
                         <small style="color: var(--text-secondary); font-size: 13px;">
                             Adicione uma escola com o Token da API DKSOFT. Com 2 ou mais escolas, o chatbot funciona como franquia.
                         </small>
+                        <button type="button" id="addSchoolBtn" class="btn-add-school">+ Escola</button>
                     </div>
-                    <button type="button" id="addSchoolBtn" class="btn-add-school">+ Escola</button>
-                </div>
 
-                <!-- Nome da Franquia (exibido apenas quando há 2 ou mais escolas) -->
-                <div id="franchiseNameGroup" class="franchise-name-box" style="display: none;">
-                    <div class="franchise-name-box-label">
-                        <label for="franchiseName">🏢 Nome da Franquia</label>
-                        <small style="color: var(--text-secondary); font-size: 12px;">Exibido no título do chat e na saudação inicial aos alunos.</small>
+                    <!-- Nome da Franquia (exibido apenas quando há 2 ou mais escolas) -->
+                    <div id="franchiseNameGroup" class="franchise-name-box" style="display: none;">
+                        <div class="franchise-name-box-label">
+                            <label for="franchiseName">🏢 Nome da Franquia</label>
+                            <small style="color: var(--text-secondary); font-size: 12px;">Exibido no título do chat e na saudação inicial aos alunos.</small>
+                        </div>
+                        <input type="text" id="franchiseName" placeholder="Ex: Nome da Franquia" maxlength="20">
                     </div>
-                    <input type="text" id="franchiseName" placeholder="Ex: Nome da Franquia" maxlength="20">
-                </div>
 
-                <!-- Filtro / Pesquisa de Escolas -->
-                <div id="schoolsToolbar" class="schools-toolbar" style="display: none;">
-                    <div class="schools-search-wrap">
-                        <span class="schools-search-icon">🔍</span>
-                        <input type="text" id="schoolSearchInput" class="schools-search-input" placeholder="Buscar escola por ID, nome ou token...">
+                    <!-- Filtro / Pesquisa de Escolas -->
+                    <div id="schoolsToolbar" class="schools-toolbar" style="display: none;">
+                        <div class="schools-search-wrap">
+                            <span class="schools-search-icon">🔍</span>
+                            <input type="text" id="schoolSearchInput" class="schools-search-input" placeholder="Buscar escola por ID, nome ou token...">
+                        </div>
+                        <span id="schoolsFilterCount" class="schools-filter-count">0 de 0 unidade(s)</span>
                     </div>
-                    <span id="schoolsFilterCount" class="schools-filter-count">0 de 0 unidade(s)</span>
-                </div>
 
-                <!-- Lista Horizontal de Escolas -->
-                <div id="schoolsList" class="schools-list">
-                    <!-- Cards inseridos via painel.js -->
+                    <!-- Lista Horizontal de Escolas -->
+                    <div id="schoolsList" class="schools-list">
+                        <!-- Cards inseridos via painel.js -->
+                    </div>
                 </div>
             </section>
 
-            <!-- BLOCO PRINCIPAL EM 3 COLUNAS -->
-            <div class="admin-dashboard-grid">
-                
-                <!-- COLUNA 1: APARÊNCIA & OPÇÕES DO CHATBOT -->
-                <div class="admin-dashboard-col">
-                    <div class="config-block-title">
-                        🎨 2. Aparência & Opções do Chat
+            <!-- CARD 2: APARÊNCIA & OPÇÕES DO CHAT -->
+            <section class="admin-accordion-card" id="accordionCardAppearance" data-accordion-card>
+                <button type="button" class="admin-accordion-trigger" aria-expanded="false">
+                    <div class="admin-accordion-title-wrap">
+                        <span class="admin-accordion-title">🎨 2. Aparência &amp; Opções do Chat</span>
                     </div>
+                    <span class="admin-accordion-chevron" aria-hidden="true">▾</span>
+                </button>
 
-                    <div class="appearance-row">
-                        <div class="form-group">
-                            <label for="themeSelect">Tema de Cores</label>
-                            <select id="themeSelect" class="form-select" required>
-                                <option value="indigo">💜 Roxo (Padrão)</option>
-                                <option value="blue">💙 Azul</option>
-                                <option value="green">💚 Esmeralda</option>
-                                <option value="pink">💗 Rosa</option>
-                                <option value="amber">💛 Âmbar</option>
-                                <option value="gray">🖤 Grafite</option>
-                            </select>
-                        </div>
-                        
-                        <div class="form-group" style="position: relative;">
-                            <label for="botEmoji">Emoji</label>
-                            <input type="text" id="botEmoji" placeholder="🤖" readonly required style="cursor: pointer; text-align: center; font-size: 18px;">
-                            <div class="emoji-picker-container" id="emojiPicker" style="display: none; right: 0; left: auto;">
-                                <span class="emoji-option">🤖</span>
-                                <span class="emoji-option">💬</span>
-                                <span class="emoji-option">✍</span>
-                                <span class="emoji-option">👍</span>
-                                <span class="emoji-option">🤞</span>
-                                <span class="emoji-option">💇‍</span>
-                                <span class="emoji-option">📚</span>
-                                <span class="emoji-option">🏫</span>
-                                <span class="emoji-option">🏡</span>
-                                <span class="emoji-option">🎒</span>
-                                <span class="emoji-option">🎓</span>
-                                <span class="emoji-option">🌟</span>
-                                <span class="emoji-option">✨</span>
-                                <span class="emoji-option">💡</span>
-                                <span class="emoji-option">🎼</span>
-                                <span class="emoji-option">🔮</span>
-                                <span class="emoji-option">👤</span>
-                                <span class="emoji-option">👨‍🎓</span>
-                                <span class="emoji-option">👩‍🎓</span>
-                                <span class="emoji-option">🚀</span>
-                                <span class="emoji-option">🐸</span>
-                                <span class="emoji-option">🐱</span>
-                                <span class="emoji-option">🐶</span>
-                                <span class="emoji-option">🦊</span>
-                                <span class="emoji-option">🐲</span>
+                <div class="admin-accordion-body">
+                    <div class="admin-horizontal-two-col">
+                        <div class="admin-subcol">
+                            <div class="appearance-row">
+                                <div class="form-group">
+                                    <label for="themeSelect">Tema de Cores</label>
+                                    <select id="themeSelect" class="form-select" required>
+                                        <option value="indigo">💜 Roxo (Padrão)</option>
+                                        <option value="blue">💙 Azul</option>
+                                        <option value="green">💚 Esmeralda</option>
+                                        <option value="pink">💗 Rosa</option>
+                                        <option value="amber">💛 Âmbar</option>
+                                        <option value="gray">🖤 Grafite</option>
+                                    </select>
+                                </div>
+                                
+                                <div class="form-group" style="position: relative;">
+                                    <label for="botEmoji">Emoji</label>
+                                    <input type="text" id="botEmoji" placeholder="🤖" readonly required style="cursor: pointer; text-align: center; font-size: 18px;">
+                                    <div class="emoji-picker-container" id="emojiPicker" style="display: none; right: 0; left: auto;">
+                                        <span class="emoji-option">🤖</span>
+                                        <span class="emoji-option">💬</span>
+                                        <span class="emoji-option">✍</span>
+                                        <span class="emoji-option">👍</span>
+                                        <span class="emoji-option">🤞</span>
+                                        <span class="emoji-option">💇‍</span>
+                                        <span class="emoji-option">📚</span>
+                                        <span class="emoji-option">🏫</span>
+                                        <span class="emoji-option">🏡</span>
+                                        <span class="emoji-option">🎒</span>
+                                        <span class="emoji-option">🎓</span>
+                                        <span class="emoji-option">🌟</span>
+                                        <span class="emoji-option">✨</span>
+                                        <span class="emoji-option">💡</span>
+                                        <span class="emoji-option">🎼</span>
+                                        <span class="emoji-option">🔮</span>
+                                        <span class="emoji-option">👤</span>
+                                        <span class="emoji-option">👨‍🎓</span>
+                                        <span class="emoji-option">👩‍🎓</span>
+                                        <span class="emoji-option">🚀</span>
+                                        <span class="emoji-option">🐸</span>
+                                        <span class="emoji-option">🐱</span>
+                                        <span class="emoji-option">🐶</span>
+                                        <span class="emoji-option">🦊</span>
+                                        <span class="emoji-option">🐲</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="form-group">
+                                <label>Regra do Financeiro</label>
+                                <div class="option-toggle-list">
+                                    <label class="option-toggle-item">
+                                        <input type="checkbox" id="showTodasParcelas">
+                                        <span>Exibir todas as parcelas em aberto (se desmarcado, mostra apenas a próxima a vencer)</span>
+                                    </label>
+                                    <label class="option-toggle-item">
+                                        <input type="checkbox" id="sendPixCopiaCola">
+                                        <span>Enviar Copia e Cola PIX quando disponível</span>
+                                    </label>
+                                </div>
                             </div>
                         </div>
-                    </div>
 
-                    <div class="form-group">
-                        <label>Opções Exibidas no Menu (Marque ao menos 1)</label>
-                        <div class="option-toggle-list">
-                            <label class="option-toggle-item">
-                                <input type="checkbox" id="showFinanceiro">
-                                <span>💳 Financeiro (Boletos e PIX PJ Bank)</span>
-                            </label>
-                            <label class="option-toggle-item">
-                                <input type="checkbox" id="showBoletim">
-                                <span>📝 Boletim de Notas</span>
-                            </label>
-                            <label class="option-toggle-item">
-                                <input type="checkbox" id="showValidador">
-                                <span>🏅 Validador de Certificado</span>
-                            </label>
-                            <label class="option-toggle-item">
-                                <input type="checkbox" id="showPortalAluno">
-                                <span>🎓 Portal do Aluno DKSoft</span>
-                            </label>
-                            <label class="option-toggle-item">
-                                <input type="checkbox" id="showInteressados">
-                                <span>👋 Cadastro de Interessados (Ainda não sou aluno)</span>
-                            </label>
+                        <div class="admin-subcol">
+                            <div class="form-group">
+                                <label>Opções Exibidas no Menu (Marque ao menos 1)</label>
+                                <div class="option-toggle-list">
+                                    <label class="option-toggle-item">
+                                        <input type="checkbox" id="showFinanceiro">
+                                        <span>💳 Financeiro (Boletos e PIX PJ Bank)</span>
+                                    </label>
+                                    <label class="option-toggle-item">
+                                        <input type="checkbox" id="showBoletim">
+                                        <span>📝 Boletim de Notas</span>
+                                    </label>
+                                    <label class="option-toggle-item">
+                                        <input type="checkbox" id="showValidador">
+                                        <span>🏅 Validador de Certificado</span>
+                                    </label>
+                                    <label class="option-toggle-item">
+                                        <input type="checkbox" id="showPortalAluno">
+                                        <span>🎓 Portal do Aluno DKSoft</span>
+                                    </label>
+                                    <label class="option-toggle-item">
+                                        <input type="checkbox" id="showInteressados">
+                                        <span>👋 Cadastro de Interessados (Ainda não sou aluno)</span>
+                                    </label>
+                                </div>
+                            </div>
                         </div>
-                    </div>
-
-                    <div class="form-group">
-                        <label>Regra do Financeiro</label>
-                        <label class="option-toggle-item">
-                            <input type="checkbox" id="showTodasParcelas">
-                            <span>Exibir todas as parcelas em aberto (se desmarcado, mostra apenas a próxima a vencer)</span>
-                        </label>
-                    </div>
-
-                    <div class="admin-help-btn-wrap">
-                        <a href="https://www.dksoft.com.br" target="_blank" rel="noopener noreferrer" class="admin-help-btn" title="Ajuda" aria-label="Ajuda">?</a>
                     </div>
                 </div>
+            </section>
 
-                <!-- COLUNA 2: CONFIGURAÇÕES DO WIDGET FLUTUANTE -->
-                <div class="admin-dashboard-col">
-                    <div class="config-block-title">
-                        🔌 3. Widget Flutuante no Site
+            <!-- CARD 3: WIDGET FLUTUANTE NO SITE -->
+            <section class="admin-accordion-card" id="accordionCardWidget" data-accordion-card>
+                <button type="button" class="admin-accordion-trigger" aria-expanded="false">
+                    <div class="admin-accordion-title-wrap">
+                        <span class="admin-accordion-title">🔌 3. Widget Flutuante no Site</span>
                     </div>
+                    <span class="admin-accordion-chevron" aria-hidden="true">▾</span>
+                </button>
 
-                    <div class="widget-preview-box">
-                        <span style="font-size: 11px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px;">Pré-visualização ao vivo</span>
-                        <div id="widgetPreviewStage" class="widget-preview-stage">
-                            <div class="widget-preview-cluster">
-                                <div id="widgetPreviewBubble" class="widget-preview-bubble">Posso ajudar?</div>
-                                <div id="widgetPreviewLauncher" class="widget-preview-launcher">🤖</div>
+                <div class="admin-accordion-body">
+                    <div class="admin-horizontal-two-col">
+                        <div class="admin-subcol">
+                            <div class="widget-preview-box">
+                                <span style="font-size: 11px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px;">Pré-visualização ao vivo</span>
+                                <div id="widgetPreviewStage" class="widget-preview-stage">
+                                    <div class="widget-preview-cluster">
+                                        <div id="widgetPreviewBubble" class="widget-preview-bubble">Posso ajudar?</div>
+                                        <div id="widgetPreviewLauncher" class="widget-preview-launcher">🤖</div>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="form-group">
+                                <label for="widgetPosition">Posição na Tela</label>
+                                <select id="widgetPosition" class="form-select" required>
+                                    <option value="right">👉 Lateral Direita (Padrão)</option>
+                                    <option value="left">👈 Lateral Esquerda</option>
+                                </select>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="widgetText">Texto do Balão de Fala (Máx 20 caracteres)</label>
+                                <input type="text" id="widgetText" placeholder="Ex: Posso ajudar?" maxlength="20" required style="width: 100%; box-sizing: border-box;">
+                            </div>
+                        </div>
+
+                        <div class="admin-subcol" style="justify-content: center;">
+                            <div style="display: flex; flex-direction: column; gap: 10px;">
+                                <label style="font-size: 12px; font-weight: 700; color: var(--text-primary); text-transform: uppercase; letter-spacing: 0.5px;">Como Incorporar no seu Site</label>
+                                <p style="font-size: 12px; color: var(--text-secondary); line-height: 1.5; margin: 0;">
+                                    Cole antes de <code>&lt;/body&gt;</code> no HTML do seu site:
+                                </p>
+                                <div class="code-box-embed" style="background: #0f172a; color: #f8fafc; padding: 12px 14px; border-radius: 12px; font-family: 'Courier New', Courier, monospace; font-size: 12px; text-align: left; overflow: hidden; word-break: break-all; white-space: normal; border: 1px solid rgba(255,255,255,0.08); line-height: 1.5;">
+                                    &lt;script src="http://localhost:3000/widget.js"&gt;&lt;/script&gt;
+                                </div>
+                                <button type="button" id="copyWidgetCodeBtn" class="admin-btn btn-test" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 10px; font-size: 13px; font-weight: 600; cursor: pointer; border-radius: 10px; transition: all 0.2s; box-sizing: border-box;">
+                                    📋 Copiar Código do Widget
+                                </button>
+                                <a id="widgetTestLink" href="/" target="_blank" rel="noopener noreferrer" class="admin-btn btn-test" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 10px; text-decoration: none; background: rgba(79, 70, 229, 0.08); border-color: rgba(79, 70, 229, 0.2); color: #4f46e5; border-radius: 10px; font-weight: 600; font-size: 13px; text-align: center; box-sizing: border-box; transition: all 0.2s;">
+                                    <span>🖥️ Testar Widget em Nova Aba</span>
+                                </a>
                             </div>
                         </div>
                     </div>
-                    
-                    <div class="form-group">
-                        <label for="widgetPosition">Posição na Tela</label>
-                        <select id="widgetPosition" class="form-select" required>
-                            <option value="right">👉 Lateral Direita (Padrão)</option>
-                            <option value="left">👈 Lateral Esquerda</option>
-                        </select>
-                    </div>
+                </div>
+            </section>
 
-                    <div class="form-group">
-                        <label for="widgetText">Texto do Balão de Fala (Máx 20 caracteres)</label>
-                        <input type="text" id="widgetText" placeholder="Ex: Posso ajudar?" maxlength="20" required style="width: 100%; box-sizing: border-box;">
+            <!-- CARD 4: CONEXÃO COM O WHATSAPP -->
+            <section class="admin-accordion-card" id="accordionCardWhatsApp" data-accordion-card>
+                <button type="button" class="admin-accordion-trigger" aria-expanded="false">
+                    <div class="admin-accordion-title-wrap">
+                        <span class="admin-accordion-title">💬 4. Conexão com o WhatsApp</span>
+                        <span id="waCollapsedStatusBadge" class="wa-collapsed-status-badge">⏳ Verificando...</span>
                     </div>
+                    <span class="admin-accordion-chevron" aria-hidden="true">▾</span>
+                </button>
 
-                    <div style="border-top: 1px dashed var(--border-color); padding-top: 14px; display: flex; flex-direction: column; gap: 8px;">
-                        <label style="font-size: 12px; font-weight: 700; color: var(--text-primary); text-transform: uppercase; letter-spacing: 0.5px;">Como Incorporar no seu Site</label>
-                        <p style="font-size: 12px; color: var(--text-secondary); line-height: 1.5; margin: 0;">
-                            Cole antes de <code>&lt;/body&gt;</code> no HTML do seu site:
+                <div class="admin-accordion-body">
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                        <p style="font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin: 0;">
+                            Escaneie o QR Code abaixo com seu celular para ativar o atendimento automático no WhatsApp. <a href="https://dksoft.com.br/comunicacao.php#detalhe-whatsapp" target="_blank" rel="noopener noreferrer">Saiba mais</a>.
                         </p>
-                        <div class="code-box-embed" style="background: #0f172a; color: #f8fafc; padding: 12px 14px; border-radius: 12px; font-family: 'Courier New', Courier, monospace; font-size: 12px; text-align: left; overflow: hidden; word-break: break-all; white-space: normal; border: 1px solid rgba(255,255,255,0.08); line-height: 1.5;">
-                            &lt;script src="http://localhost:3000/widget.js"&gt;&lt;/script&gt;
-                        </div>
-                        <button type="button" id="copyWidgetCodeBtn" class="admin-btn btn-test" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 10px; font-size: 13px; font-weight: 600; cursor: pointer; border-radius: 10px; transition: all 0.2s; box-sizing: border-box;">
-                            📋 Copiar Código do Widget
-                        </button>
-                        <a id="widgetTestLink" href="/" target="_blank" rel="noopener noreferrer" class="admin-btn btn-test" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 10px; text-decoration: none; background: rgba(79, 70, 229, 0.08); border-color: rgba(79, 70, 229, 0.2); color: #4f46e5; border-radius: 10px; font-weight: 600; font-size: 13px; text-align: center; box-sizing: border-box; transition: all 0.2s;">
-                            <span>🖥️ Testar Widget em Nova Aba</span>
-                        </a>
-                    </div>
-                </div>
-
-                <!-- COLUNA 3: CONEXÃO COM O WHATSAPP -->
-                <div class="admin-dashboard-col">
-                    <div class="config-block-title" style="display: flex; justify-content: space-between; align-items: center; gap: 10px;">
-                        <span>💬 4. Conexão com o WhatsApp</span>
-                        <button type="button" id="waRefreshBtn" class="admin-btn btn-test" style="width: auto; padding: 4px 10px; font-size: 12px; margin: 0; background: rgba(0,0,0,0.04); border-color: var(--border-color); color: var(--text-primary); border-radius: 8px;">
+                        <button type="button" id="waRefreshBtn" class="admin-btn btn-test" style="width: auto; padding: 6px 12px; font-size: 12px; margin: 0; background: rgba(0,0,0,0.04); border-color: var(--border-color); color: var(--text-primary); border-radius: 8px;">
                             <span>🔄 Atualizar</span>
                         </button>
                     </div>
-                    <p style="font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin: 0;">
-                        Escaneie o QR Code abaixo com seu celular para ativar o atendimento automático no WhatsApp. <a href="https://dksoft.com.br/comunicacao.php#detalhe-whatsapp" target="_blank" rel="noopener noreferrer">Saiba mais</a>.
-                    </p>
 
-                    <div class="whatsapp-status-card" style="background: rgba(255, 255, 255, 0.45); border: 1px solid rgba(0,0,0,0.06); padding: 20px; border-radius: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; flex-grow: 1; min-height: 280px; text-align: center;">
+                    <div class="whatsapp-status-card" style="background: rgba(255, 255, 255, 0.55); border: 1px solid rgba(0,0,0,0.06); padding: 22px 20px; border-radius: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 260px; max-width: 560px; width: 100%; margin: 0 auto; text-align: center;">
                         <div id="waStatusText" style="font-size: 15px; font-weight: 600; margin-bottom: 15px; color: var(--text-primary);">
                             Carregando status...
                         </div>
@@ -355,6 +389,10 @@
                         </button>
                     </div>
                 </div>
+            </section>
+
+            <div class="admin-help-btn-wrap">
+                <a href="https://www.dksoft.com.br" target="_blank" rel="noopener noreferrer" class="admin-help-btn" title="Ajuda" aria-label="Ajuda">?</a>
             </div>
 
         </form>
@@ -443,6 +481,6 @@
         </div>
     </div>
 
-    <script src="/admin/painel.js?v=2"></script>
+    <script src="/admin/painel.js?v=3"></script>
 </body>
 </html>

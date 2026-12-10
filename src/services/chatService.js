@@ -391,6 +391,7 @@ async function processBoleto(hash, session, studentId, studentName) {
         }
 
         const showTodasParcelas = config.show_todas_parcelas !== false;
+        const enviarPixCopiaCola = Boolean(config.enviar_pix_copia_cola);
         const headerText = showTodasParcelas
             ? `Aqui estão as parcelas pendentes para **${studentName}**:`
             : `Aqui está a sua próxima parcela em aberto para **${studentName}**:`;
@@ -415,23 +416,23 @@ async function processBoleto(hash, session, studentId, studentName) {
             const pixQrCode = (row.qrcode !== null && row.qrcode !== undefined)
                 ? row.qrcode.toString().trim()
                 : '';
+            const usePixQrCode = Boolean(enviarPixCopiaCola && pixQrCode);
 
             let itemText = `📄 **${contrato}${pacote}**\n`;
             itemText += `${index + 1} - **${historico}**\n`;
             itemText += `   📅 Vencimento: ${vencimento}\n`;
             itemText += `   💰 Valor: ${valor}\n`;
-            if (link) {
-                itemText += `   🔗 [Clique aqui para abrir o boleto / pagar via PIX](${link})\n`;
-            } else if (!pixQrCode) {
-                itemText += `   📞 Entre em contato com a secretaria da escola para mais informações\n`;
-            }
-            if (pixQrCode) {
+            if (usePixQrCode) {
                 itemText += `   💠 PIX Copia e Cola na mensagem abaixo 👇\n`;
+            } else if (link) {
+                itemText += `   🔗 [Clique aqui para abrir o boleto / pagar via PIX](${link})\n`;
+            } else {
+                itemText += `   📞 Entre em contato com a secretaria da escola para mais informações\n`;
             }
 
             messageParts.push(itemText.trim());
 
-            if (pixQrCode) {
+            if (usePixQrCode) {
                 messageParts.push(pixQrCode);
             }
         });
@@ -733,6 +734,11 @@ function matchesRestrictedDemoStudent(aluno, rawInput) {
 
     const matricula = String(aluno.matricula || '').trim().toLowerCase();
     const idStr = String(aluno.id_aluno || '').trim().toLowerCase();
+    const normalizedNome = normalizeCourseKey(aluno.nome || '');
+    const normalizedInput = normalizeCourseKey(trimmed);
+    if (normalizedNome && normalizedInput.length >= 5 && normalizedNome === normalizedInput) {
+        return true;
+    }
     return Boolean((matricula && lower === matricula) || (idStr && lower === idStr));
 }
 

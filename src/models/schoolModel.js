@@ -65,6 +65,9 @@ async function ensureSchemaReady() {
                 if (!eColNames.includes('show_todas_parcelas')) {
                     await pool.execute('ALTER TABLE escola_configs ADD COLUMN show_todas_parcelas TINYINT(1) DEFAULT 1');
                 }
+                if (!eColNames.includes('enviar_pix_copia_cola')) {
+                    await pool.execute('ALTER TABLE escola_configs ADD COLUMN enviar_pix_copia_cola TINYINT(1) DEFAULT 0');
+                }
                 if (!eColNames.includes('show_plataforma')) {
                     await pool.execute('ALTER TABLE escola_configs ADD COLUMN show_plataforma TINYINT(1) DEFAULT 1');
                 }
@@ -288,7 +291,7 @@ function getDemoSchoolConfig() {
         schools: [],
         api_token: env.demoApiToken,
         allowed_student_id: env.demoStudentId,
-        portal_aluno_link: buildDefaultPortalAlunoLink(0),
+        portal_aluno_link: buildDefaultPortalAlunoLink(32248),
         cadastro_interessados_link: '',
         validador_certificado_link: DEFAULT_VALIDADOR_CERTIFICADO_LINK,
         theme: 'indigo',
@@ -301,6 +304,7 @@ function getDemoSchoolConfig() {
         show_validador: true,
         show_interessados: false,
         show_todas_parcelas: true,
+        enviar_pix_copia_cola: true,
         atendimento_numero: '',
         widget_position: 'right',
         widget_text: 'Posso ajudar?',
@@ -389,7 +393,8 @@ async function getSchoolConfig(idOrHash, { allowNumericId = true } = {}) {
 
     const booleanFields = [
         'show_financeiro', 'show_horarios', 'show_boletim',
-        'show_plataforma', 'show_conteudo', 'show_validador', 'show_interessados', 'show_todas_parcelas'
+        'show_plataforma', 'show_conteudo', 'show_validador', 'show_interessados', 'show_todas_parcelas',
+        'enviar_pix_copia_cola'
     ];
     booleanFields.forEach(field => {
         if (config[field] !== undefined) {
@@ -398,6 +403,9 @@ async function getSchoolConfig(idOrHash, { allowNumericId = true } = {}) {
     });
     if (config.show_todas_parcelas === undefined) {
         config.show_todas_parcelas = true;
+    }
+    if (config.enviar_pix_copia_cola === undefined) {
+        config.enviar_pix_copia_cola = false;
     }
 
     config.api_token = (config.api_token || env.dksoftApiToken || '').toString().trim();
@@ -453,6 +461,7 @@ async function saveSchoolConfig(configData) {
         portal_aluno_link, cadastro_interessados_link, validador_certificado_link,
         theme, emoji, show_financeiro, show_horarios, show_boletim,
         show_plataforma, show_conteudo, show_validador, show_interessados, show_todas_parcelas,
+        enviar_pix_copia_cola,
         atendimento_numero, widget_position, widget_text
     } = configData;
 
@@ -466,8 +475,9 @@ async function saveSchoolConfig(configData) {
             portal_aluno_link, cadastro_interessados_link, validador_certificado_link,
             theme, emoji, show_financeiro, show_horarios, show_boletim,
             show_plataforma, show_conteudo, show_validador, show_interessados, show_todas_parcelas,
+            enviar_pix_copia_cola,
             atendimento_numero, widget_position, widget_text
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE
             portal_aluno_link = VALUES(portal_aluno_link),
             cadastro_interessados_link = VALUES(cadastro_interessados_link),
@@ -482,6 +492,7 @@ async function saveSchoolConfig(configData) {
             show_validador = VALUES(show_validador),
             show_interessados = VALUES(show_interessados),
             show_todas_parcelas = VALUES(show_todas_parcelas),
+            enviar_pix_copia_cola = VALUES(enviar_pix_copia_cola),
             atendimento_numero = VALUES(atendimento_numero),
             widget_position = VALUES(widget_position),
             widget_text = VALUES(widget_text)
@@ -502,6 +513,7 @@ async function saveSchoolConfig(configData) {
         show_validador !== false,
         show_interessados !== false,
         show_todas_parcelas !== false,
+        Boolean(enviar_pix_copia_cola),
         atendimento_numero || '',
         widget_position || 'right',
         widget_text || 'Posso ajudar?'
@@ -746,6 +758,7 @@ async function ensurePrincipalConfigRow(unitRow, newPrincipalId, templateConfig)
         show_validador: templateConfig ? templateConfig.show_validador !== false : true,
         show_interessados: templateConfig ? templateConfig.show_interessados !== false : true,
         show_todas_parcelas: templateConfig ? templateConfig.show_todas_parcelas !== false : true,
+        enviar_pix_copia_cola: templateConfig ? Boolean(templateConfig.enviar_pix_copia_cola) : false,
         atendimento_numero: atendNum,
         widget_position: (templateConfig && templateConfig.widget_position) || 'right',
         widget_text: (templateConfig && templateConfig.widget_text) || 'Posso ajudar?'
@@ -954,6 +967,7 @@ async function updateManagedSchoolsAndFranchise(idOrHash, { nome_franquia, schoo
                 show_validador = ?,
                 show_interessados = ?,
                 show_todas_parcelas = ?,
+                enviar_pix_copia_cola = ?,
                 widget_position = ?,
                 widget_text = ?
             WHERE id_atendimento = ?
@@ -966,6 +980,7 @@ async function updateManagedSchoolsAndFranchise(idOrHash, { nome_franquia, schoo
             sharedConfig.show_validador !== false,
             sharedConfig.show_interessados !== false,
             sharedConfig.show_todas_parcelas !== false,
+            Boolean(sharedConfig.enviar_pix_copia_cola),
             sharedConfig.widget_position || 'right',
             sharedConfig.widget_text || 'Posso ajudar?',
             principalId
@@ -1038,9 +1053,10 @@ async function getFranchiseSchools(currentHash) {
             id: 0,
             schoolKey: DEMO_SCHOOL_HASH,
             hash: DEMO_SCHOOL_HASH,
-            id_atendimento_vinculado: 0,
+            id_atendimento_vinculado: 32248,
             nome_fantasia: mainConfig.nome_fantasia,
             api_token: mainConfig.api_token,
+            portal_aluno_link: mainConfig.portal_aluno_link,
             cadastro_interessados_link: '',
             atendimento_numero: ''
         }];

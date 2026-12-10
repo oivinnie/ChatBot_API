@@ -532,6 +532,23 @@ async function initChat() {
 }
 
 // Event Listeners
+document.querySelectorAll('.demo-copy-pill[data-copy]').forEach((pill) => {
+    pill.addEventListener('click', () => {
+        const val = pill.getAttribute('data-copy') || '';
+        if (!val) return;
+        copyPlainText(val).then(() => {
+            pill.classList.add('copied');
+            const hint = pill.querySelector('.demo-copy-hint');
+            const prevHint = hint ? hint.textContent : '';
+            if (hint) hint.textContent = '✅';
+            setTimeout(() => {
+                pill.classList.remove('copied');
+                if (hint) hint.textContent = prevHint || '📋';
+            }, 1400);
+        }).catch(() => {});
+    });
+});
+
 if (demoWidgetLauncher) {
     demoWidgetLauncher.addEventListener('click', () => {
         if (!isDemoMode) return;
