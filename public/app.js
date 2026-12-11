@@ -380,7 +380,7 @@ async function sendMessage(textToSend = null) {
         if (data.response) {
             appendBotPayload(data);
         } else {
-            appendMessage('bot', 'Desculpe, recebi uma resposta vazia do servidor.');
+            appendMessage('bot', 'Desculpe, não consegui consultar a informação.');
         }
 
         if (data.redirectUrl) {
@@ -389,7 +389,7 @@ async function sendMessage(textToSend = null) {
     } catch (err) {
         removeTypingIndicator();
         console.error('Erro ao enviar mensagem:', err);
-        appendMessage('bot', 'Ops, tive problemas para me conectar com o servidor. Verifique sua conexão e tente novamente.');
+        appendMessage('bot', 'Ops, tive problemas para me conectar. 🤔 \nTente novamente mais tarde ou entre em contato direto com a escola.');
     }
 }
 
@@ -462,7 +462,7 @@ function applyBlockedState(infoData) {
     }
     
     // Adiciona a mensagem offline do bot sem opções ou botões
-    appendMessage('blocked-bot', infoData.blockedMessage || 'Ops, estou sem conexão. Tente novamente mais tarde. Para casos urgentes, entre em contato direto com a escola.');
+    appendMessage('blocked-bot', infoData.blockedMessage || 'Desculpe, estou sem conexão. 😕 \nTente novamente mais tarde. Para casos urgentes, entre em contato direto com a escola.');
     
     // Oculta a área de input
     const inputArea = document.querySelector('.input-area');
