@@ -1082,7 +1082,9 @@ async function getFranchiseSchools(currentHash) {
         }];
     }
 
-    const managed = await getManagedSchools(mainConfig.id_atendimento, mainConfig);
+    const managed = Array.isArray(mainConfig.schools)
+        ? mainConfig.schools
+        : await getManagedSchools(mainConfig.id_atendimento, mainConfig);
     return managed.map(m => ({
         id: m.id,
         schoolKey: `fe_${m.id}`,

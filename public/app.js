@@ -365,6 +365,15 @@ async function sendMessage(textToSend = null) {
         const data = await response.json();
         removeTypingIndicator();
         if (data.blocked) {
+            try {
+                const cacheKey = `bot_info_${hash}`;
+                const prevCached = JSON.parse(localStorage.getItem(cacheKey) || '{}');
+                localStorage.setItem(cacheKey, JSON.stringify({
+                    ...prevCached,
+                    blocked: true,
+                    blockedMessage: data.response
+                }));
+            } catch (e) {}
             applyBlockedState({ blockedMessage: data.response });
             return;
         }
@@ -523,6 +532,15 @@ async function initChat() {
         const data = await chatRes.json();
         removeTypingIndicator();
         if (data.blocked) {
+            try {
+                const cacheKey = `bot_info_${hash}`;
+                const prevCached = JSON.parse(localStorage.getItem(cacheKey) || '{}');
+                localStorage.setItem(cacheKey, JSON.stringify({
+                    ...prevCached,
+                    blocked: true,
+                    blockedMessage: data.response
+                }));
+            } catch (e) {}
             applyBlockedState({ blockedMessage: data.response });
             return;
         }

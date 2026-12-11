@@ -16,6 +16,7 @@ async function handleChat(req, res) {
 }
 
 async function getInfo(req, res) {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     const rawHash = req.query.i || req.query.hash;
     const hash = rawHash || (env.demoApiToken ? schoolModel.DEMO_SCHOOL_HASH : '');
     let emoji = '🤖';

@@ -8,6 +8,64 @@ const env = require('../config/env');
 
 const API_BASE_URL = env.dksoftApiUrl;
 
+const TOKEN_VALID_TTL_MS = 5 * 60 * 1000; // 5 minutos quando validado com sucesso
+const TOKEN_INVALID_COOLDOWN_MS = 5 * 60 * 1000; // 5 minutos sem novas requisições quando token inválido/sem permissão
+const TOKEN_OFFLINE_COOLDOWN_MS = 60 * 1000; // 1 minuto de cooldown em falha de rede/timeout/5xx
+const TOKEN_RATE_LIMIT_COOLDOWN_MS = 15 * 1000; // 15 segundos de pausa em erro 429
+
+const tokenHealthCache = new Map(); // cleanToken -> { valid, status, message, timestamp, ttl }
+const inflightTokenChecks = new Map(); // cleanToken -> Promise<boolean>
+
+function getCachedTokenHealth(token) {
+    const clean = (token || '').toString().trim();
+    if (!clean) return null;
+    const entry = tokenHealthCache.get(clean);
+    if (!entry) return null;
+    if (Date.now() - entry.timestamp >= entry.ttl) {
+        tokenHealthCache.delete(clean);
+        return null;
+    }
+    return entry;
+}
+
+function markTokenHealth(token, { valid, status = 'online', message = '', ttl = null } = {}) {
+    const clean = (token || '').toString().trim();
+    if (!clean) return;
+    const defaultTtl = valid ? TOKEN_VALID_TTL_MS : TOKEN_INVALID_COOLDOWN_MS;
+    tokenHealthCache.set(clean, {
+        valid: Boolean(valid),
+        status,
+        message,
+        timestamp: Date.now(),
+        ttl: typeof ttl === 'number' && ttl > 0 ? ttl : defaultTtl
+    });
+}
+
+function clearTokenHealth(token = null) {
+    if (token === null || token === undefined) {
+        tokenHealthCache.clear();
+        inflightTokenChecks.clear();
+        return;
+    }
+    const clean = String(token).trim();
+    if (!clean) return;
+    tokenHealthCache.delete(clean);
+    inflightTokenChecks.delete(clean);
+}
+
+function isTokenOrConnectionError(err) {
+    if (!err) return false;
+    if (err.isCircuitOpen) return true;
+    if (err.status === 401 || err.status === 403 || err.status === 429) return true;
+    if (typeof err.status === 'number' && err.status >= 500) return true;
+    if (!err.status) return true; // Erros de rede, DNS ou timeout (ETIMEDOUT, ECONNREFUSED, etc.)
+    return false;
+}
+
+function isIgnorableLookupError(err) {
+    return Boolean(err && (err.status === 400 || err.status === 404 || err.status === 422));
+}
+
 /**
  * Executa requisições HTTPS para a API DKSOFT
  * @param {string} endpoint Caminho do endpoint (ex: /api/v1/empresa)
@@ -17,6 +75,21 @@ const API_BASE_URL = env.dksoftApiUrl;
  */
 function apiRequest(endpoint, token = null, options = {}) {
     return new Promise((resolve, reject) => {
+        const cleanToken = token ? String(token).trim() : '';
+
+        if (cleanToken && !options.bypassCircuitBreaker) {
+            const cachedHealth = getCachedTokenHealth(cleanToken);
+            if (cachedHealth && cachedHealth.valid === false) {
+                const circuitErr = new Error(cachedHealth.message || 'Token ausente, inválido ou sem conexão.');
+                circuitErr.isCircuitOpen = true;
+                circuitErr.healthStatus = cachedHealth.status;
+                circuitErr.status = cachedHealth.status === 'invalid_token'
+                    ? 401
+                    : (cachedHealth.status === 'forbidden' || cachedHealth.status === 'missing_permissions' ? 403 : 503);
+                return reject(circuitErr);
+            }
+        }
+
         const fullUrl = `${API_BASE_URL}${endpoint.startsWith('/') ? endpoint : '/' + endpoint}`;
         const urlObj = new URL(fullUrl);
 
@@ -26,8 +99,8 @@ function apiRequest(endpoint, token = null, options = {}) {
             ...(options.headers || {})
         };
 
-        if (token) {
-            headers['Authorization'] = `Bearer ${token.trim()}`;
+        if (cleanToken) {
+            headers['Authorization'] = `Bearer ${cleanToken}`;
         }
 
         const reqOptions = {
@@ -39,6 +112,8 @@ function apiRequest(endpoint, token = null, options = {}) {
             timeout: options.timeout || 10000,
             rejectUnauthorized: false
         };
+
+        const trackHealth = Boolean(cleanToken && !options.skipHealthTracking);
 
         const req = https.request(reqOptions, (res) => {
             let data = '';
@@ -58,6 +133,18 @@ function apiRequest(endpoint, token = null, options = {}) {
                 }
 
                 if (res.statusCode === 200) {
+                    if (trackHealth && !options.isPermissionProbe) {
+                        const isEmpresaRoute = urlObj.pathname.endsWith('/empresa');
+                        const empresaValid = !isEmpresaRoute || Boolean(parsed && (parsed.codigo || parsed.nome_fantasia || parsed.razao_social));
+                        if (empresaValid) {
+                            markTokenHealth(cleanToken, {
+                                valid: true,
+                                status: 'online',
+                                message: 'Conexão ativa.',
+                                ttl: TOKEN_VALID_TTL_MS
+                            });
+                        }
+                    }
                     return resolve(parsed);
                 }
 
@@ -66,13 +153,45 @@ function apiRequest(endpoint, token = null, options = {}) {
                 }
 
                 if (res.statusCode === 401) {
+                    if (trackHealth) {
+                        markTokenHealth(cleanToken, {
+                            valid: false,
+                            status: 'invalid_token',
+                            message: 'Token ausente ou inválido.',
+                            ttl: TOKEN_INVALID_COOLDOWN_MS
+                        });
+                    }
                     const err = new Error('Token ausente ou inválido.');
                     err.status = 401;
                     err.apiResponse = parsed;
                     return reject(err);
                 }
 
+                if (res.statusCode === 403) {
+                    const errMsg403 = (parsed && parsed.mensagem) || (parsed && parsed.error) || 'O token não possui permissão para esta operação.';
+                    if (trackHealth && !options.isPermissionProbe) {
+                        markTokenHealth(cleanToken, {
+                            valid: false,
+                            status: 'forbidden',
+                            message: errMsg403,
+                            ttl: TOKEN_INVALID_COOLDOWN_MS
+                        });
+                    }
+                    const err = new Error(errMsg403);
+                    err.status = 403;
+                    err.apiResponse = parsed;
+                    return reject(err);
+                }
+
                 if (res.statusCode === 429) {
+                    if (trackHealth && !options.isPermissionProbe) {
+                        markTokenHealth(cleanToken, {
+                            valid: false,
+                            status: 'rate_limit',
+                            message: 'Limite de utilização da API excedido. Tente novamente em instantes.',
+                            ttl: TOKEN_RATE_LIMIT_COOLDOWN_MS
+                        });
+                    }
                     const err = new Error('Limite de utilização da API excedido. Tente novamente em instantes.');
                     err.status = 429;
                     err.apiResponse = parsed;
@@ -80,6 +199,14 @@ function apiRequest(endpoint, token = null, options = {}) {
                 }
 
                 const errMsg = (parsed && parsed.mensagem) || (parsed && parsed.error) || `Erro HTTP ${res.statusCode} na API DKSOFT`;
+                if (trackHealth && !options.isPermissionProbe && res.statusCode >= 500) {
+                    markTokenHealth(cleanToken, {
+                        valid: false,
+                        status: 'api_offline',
+                        message: errMsg,
+                        ttl: TOKEN_OFFLINE_COOLDOWN_MS
+                    });
+                }
                 const error = new Error(errMsg);
                 error.status = res.statusCode;
                 error.apiResponse = parsed;
@@ -91,10 +218,26 @@ function apiRequest(endpoint, token = null, options = {}) {
             req.destroy();
             const err = new Error('Tempo limite de conexão com a API DKSOFT excedido.');
             err.code = 'ETIMEDOUT';
+            if (trackHealth && !options.isPermissionProbe) {
+                markTokenHealth(cleanToken, {
+                    valid: false,
+                    status: 'connection_error',
+                    message: err.message,
+                    ttl: TOKEN_OFFLINE_COOLDOWN_MS
+                });
+            }
             reject(err);
         });
 
         req.on('error', (err) => {
+            if (trackHealth && !options.isPermissionProbe) {
+                markTokenHealth(cleanToken, {
+                    valid: false,
+                    status: 'connection_error',
+                    message: err.message || 'Falha de conexão com a API DKSOFT.',
+                    ttl: TOKEN_OFFLINE_COOLDOWN_MS
+                });
+            }
             reject(err);
         });
 
@@ -111,6 +254,62 @@ async function getEmpresa(token, options = {}) {
     return await apiRequest('/api/v1/empresa', token, options);
 }
 
+async function verifyTokenActive(token) {
+    const cleanToken = (token || '').toString().trim();
+    if (!cleanToken) return false;
+
+    const cached = getCachedTokenHealth(cleanToken);
+    if (cached) {
+        return cached.valid;
+    }
+
+    if (inflightTokenChecks.has(cleanToken)) {
+        return await inflightTokenChecks.get(cleanToken);
+    }
+
+    const checkPromise = (async () => {
+        try {
+            const empresa = await module.exports.getEmpresa(cleanToken, {
+                timeout: 5000,
+                bypassCircuitBreaker: true
+            });
+            const isValidEmpresa = Boolean(empresa && (empresa.codigo || empresa.nome_fantasia || empresa.razao_social));
+            if (!isValidEmpresa) {
+                markTokenHealth(cleanToken, {
+                    valid: false,
+                    status: 'invalid_token',
+                    message: 'Token inválido ou empresa não localizada na API DKSOFT.',
+                    ttl: TOKEN_INVALID_COOLDOWN_MS
+                });
+                return false;
+            }
+            markTokenHealth(cleanToken, {
+                valid: true,
+                status: 'online',
+                message: 'Conexão ativa.',
+                ttl: TOKEN_VALID_TTL_MS
+            });
+            return true;
+        } catch (err) {
+            if (!getCachedTokenHealth(cleanToken)) {
+                const isAuthErr = err && (err.status === 401 || err.status === 403);
+                markTokenHealth(cleanToken, {
+                    valid: false,
+                    status: isAuthErr ? 'invalid_token' : 'connection_error',
+                    message: (err && err.message) || 'Falha ao validar token na API DKSOFT.',
+                    ttl: isAuthErr ? TOKEN_INVALID_COOLDOWN_MS : TOKEN_OFFLINE_COOLDOWN_MS
+                });
+            }
+            return false;
+        } finally {
+            inflightTokenChecks.delete(cleanToken);
+        }
+    })();
+
+    inflightTokenChecks.set(cleanToken, checkPromise);
+    return await checkPromise;
+}
+
 async function getPacotes(token, options = {}) {
     if (!token) throw new Error('Token da API DKSOFT não informado.');
     const res = await apiRequest('/api/v1/pacotes', token, { timeout: options.timeout || 10000 });
@@ -122,7 +321,6 @@ const REQUIRED_CHATBOT_ROUTES = [
     { key: 'empresa', label: 'Empresa', path: '/api/v1/empresa' },
     { key: 'pacotes', label: 'Cursos / Pacotes', path: '/api/v1/pacotes' },
     { key: 'aluno_id', label: 'Aluno por ID', path: '/api/v1/alunos/id/0' },
-    { key: 'aluno_matricula', label: 'Aluno por Matrícula', path: '/api/v1/alunos/matricula/0' },
     { key: 'aluno_cpf', label: 'Aluno por CPF', path: '/api/v1/alunos/cpf/00000000001' },
     { key: 'aluno_email', label: 'Aluno por E-mail', path: '/api/v1/alunos/email/verificacao@dksoft.invalid' },
     { key: 'aluno_telefone', label: 'Aluno por Telefone', path: '/api/v1/alunos/telefone/00000000001' },
@@ -134,7 +332,11 @@ const REQUIRED_CHATBOT_ROUTES = [
 async function probeRouteWithRetry(routePath, token, timeout = 10000) {
     const attempt = async () => {
         try {
-            const data = await module.exports.apiRequest(routePath, token, { timeout });
+            const data = await module.exports.apiRequest(routePath, token, {
+                timeout,
+                bypassCircuitBreaker: true,
+                isPermissionProbe: true
+            });
             return { ok: true, data };
         } catch (err) {
             if (err && err.status === 400) {
@@ -209,6 +411,12 @@ async function validateTokenPermissions(token, options = {}) {
     }
 
     if (invalidTokenMsg) {
+        markTokenHealth(cleanToken, {
+            valid: false,
+            status: 'invalid_token',
+            message: invalidTokenMsg,
+            ttl: TOKEN_INVALID_COOLDOWN_MS
+        });
         return {
             valid: false,
             status: 'invalid_token',
@@ -219,24 +427,45 @@ async function validateTokenPermissions(token, options = {}) {
 
     if (missingRoutes.length > 0) {
         const missingLabels = missingRoutes.map(r => r.label).join(', ');
+        const msg = `Este token não possui todas as permissões necessárias na API DKSOFT (rotas bloqueadas: ${missingLabels}). Entre em contato com o suporte DKSoft para liberar o acesso completo do token.`;
+        markTokenHealth(cleanToken, {
+            valid: false,
+            status: 'missing_permissions',
+            message: msg,
+            ttl: TOKEN_INVALID_COOLDOWN_MS
+        });
         return {
             valid: false,
             status: 'missing_permissions',
             empresa,
             missingRoutes,
-            message: `Este token não possui todas as permissões necessárias na API DKSOFT (rotas bloqueadas: ${missingLabels}). Entre em contato com o suporte DKSoft para liberar o acesso completo do token.`
+            message: msg
         };
     }
 
     if (connectionErrors.length > 0) {
+        const connMsg = connectionErrors[0].error || 'Falha ao validar conexão com as rotas da API DKSOFT.';
+        markTokenHealth(cleanToken, {
+            valid: false,
+            status: 'connection_error',
+            message: connMsg,
+            ttl: TOKEN_OFFLINE_COOLDOWN_MS
+        });
         return {
             valid: false,
             status: 'connection_error',
             empresa,
             missingRoutes: [],
-            message: connectionErrors[0].error || 'Falha ao validar conexão com as rotas da API DKSOFT.'
+            message: connMsg
         };
     }
+
+    markTokenHealth(cleanToken, {
+        valid: true,
+        status: 'online',
+        message: 'Conexão, token e permissões válidos.',
+        ttl: TOKEN_VALID_TTL_MS
+    });
 
     return {
         valid: true,
@@ -256,6 +485,14 @@ async function testSchoolConnection(token, options = {}) {
             const health = await module.exports.checkHealth({ timeout: options.healthTimeout || 5000 });
             apiHealthy = Boolean(health && health.status !== 'erro');
         } catch (healthErr) {
+            if (cleanToken) {
+                markTokenHealth(cleanToken, {
+                    valid: false,
+                    status: 'api_offline',
+                    message: healthErr.message || 'API DKSOFT indisponível no momento.',
+                    ttl: TOKEN_OFFLINE_COOLDOWN_MS
+                });
+            }
             return {
                 valid: false,
                 apiHealthy: false,
@@ -278,6 +515,12 @@ async function testSchoolConnection(token, options = {}) {
 
     const permRes = await module.exports.validateTokenPermissions(cleanToken, options);
     if (permRes.valid && (!permRes.empresa || (!permRes.empresa.codigo && !permRes.empresa.nome_fantasia && !permRes.empresa.razao_social))) {
+        markTokenHealth(cleanToken, {
+            valid: false,
+            status: 'invalid_token',
+            message: 'Token inválido ou empresa não localizada na API DKSOFT.',
+            ttl: TOKEN_INVALID_COOLDOWN_MS
+        });
         return {
             valid: false,
             apiHealthy,
@@ -385,55 +628,59 @@ async function buscarAlunosIdentificacao(token, input) {
         }
     }
 
+    function addPhoneResults(phoneResults) {
+        if (!Array.isArray(phoneResults)) return;
+        for (const item of phoneResults) {
+            if (item && item.aluno) {
+                addAluno(item.aluno);
+            } else if (item && item.id_aluno) {
+                addAluno({
+                    id_aluno: item.id_aluno,
+                    matricula: item.matricula,
+                    nome: item.nome_aluno,
+                    situacao: 'A'
+                });
+            }
+        }
+    }
+
     try {
         if (isEmail) {
-            const aluno = await getAlunoPorEmail(token, trimmed);
-            if (aluno) addAluno(aluno);
+            try {
+                const aluno = await getAlunoPorEmail(token, trimmed);
+                if (aluno) addAluno(aluno);
+            } catch (e) {
+                if (!isIgnorableLookupError(e)) throw e;
+            }
         } else if (digits.length === 11) {
             try {
                 const alunoCpf = await getAlunoPorCpf(token, digits);
                 if (alunoCpf) addAluno(alunoCpf);
-            } catch (e) {}
+            } catch (e) {
+                if (!isIgnorableLookupError(e)) throw e;
+            }
 
             if (alunosEncontrados.size === 0) {
                 try {
                     const phoneResults = await getAlunosPorTelefone(token, digits);
-                    if (Array.isArray(phoneResults)) {
-                        for (const item of phoneResults) {
-                            if (item.aluno) {
-                                addAluno(item.aluno);
-                            } else if (item.id_aluno) {
-                                addAluno({
-                                    id_aluno: item.id_aluno,
-                                    matricula: item.matricula,
-                                    nome: item.nome_aluno,
-                                    situacao: 'A'
-                                });
-                            }
-                        }
-                    }
-                } catch (e) {}
+                    addPhoneResults(phoneResults);
+                } catch (e) {
+                    if (!isIgnorableLookupError(e)) throw e;
+                }
             }
         } else if (digits.length === 10) {
             try {
                 const phoneResults = await getAlunosPorTelefone(token, digits);
-                if (Array.isArray(phoneResults)) {
-                    for (const item of phoneResults) {
-                        if (item.aluno) addAluno(item.aluno);
-                    }
-                }
-            } catch (e) {}
-        } else {
+                addPhoneResults(phoneResults);
+            } catch (e) {
+                if (!isIgnorableLookupError(e)) throw e;
+            }
+        } else if (/^\d+$/.test(trimmed)) {
             try {
-                const alunoMat = await getAlunoPorMatricula(token, trimmed);
-                if (alunoMat) addAluno(alunoMat);
-            } catch (e) {}
-
-            if (alunosEncontrados.size === 0 && /^\d+$/.test(trimmed)) {
-                try {
-                    const alunoId = await getAlunoPorId(token, trimmed);
-                    if (alunoId) addAluno(alunoId);
-                } catch (e) {}
+                const alunoId = await getAlunoPorId(token, trimmed);
+                if (alunoId) addAluno(alunoId);
+            } catch (e) {
+                if (!isIgnorableLookupError(e)) throw e;
             }
         }
     } catch (err) {
@@ -447,9 +694,17 @@ async function buscarAlunosIdentificacao(token, input) {
 module.exports = {
     API_BASE_URL,
     REQUIRED_CHATBOT_ROUTES,
+    TOKEN_VALID_TTL_MS,
+    TOKEN_INVALID_COOLDOWN_MS,
+    TOKEN_OFFLINE_COOLDOWN_MS,
     apiRequest,
     checkHealth,
     getEmpresa,
+    verifyTokenActive,
+    getCachedTokenHealth,
+    markTokenHealth,
+    clearTokenHealth,
+    isTokenOrConnectionError,
     getPacotes,
     validateTokenPermissions,
     testSchoolConnection,

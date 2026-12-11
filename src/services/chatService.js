@@ -38,9 +38,51 @@ async function isChatbotConfigured(schoolOrHash) {
 
     const hashKey = school.hash || school.id_atendimento;
     const schools = hashKey ? await schoolModel.getFranchiseSchools(hashKey) : [];
-    const hasConfiguredUnit = Array.isArray(schools) && schools.some(s => s && s.api_token && String(s.api_token).trim() !== '');
-    const hasOwnToken = !!(school.api_token && String(school.api_token).trim() !== '');
-    return hasConfiguredUnit || hasOwnToken;
+    const candidateTokens = new Set();
+
+    if (Array.isArray(schools) && schools.length > 0) {
+        for (const s of schools) {
+            const t = (s && s.api_token) ? String(s.api_token).trim() : '';
+            if (t) candidateTokens.add(t);
+        }
+    } else if (school.api_token && String(school.api_token).trim() !== '') {
+        candidateTokens.add(String(school.api_token).trim());
+    }
+
+    if (candidateTokens.size === 0) return false;
+
+    const results = await Promise.all(
+        Array.from(candidateTokens).map(token => dksoftApiService.verifyTokenActive(token))
+    );
+    return results.some(Boolean);
+}
+
+async function buildOfflineBlockedPayload(session, hashFallback = null) {
+    const effectiveHash = (session && session.hash) || hashFallback;
+    let emoji = '🤖';
+    try {
+        if (effectiveHash) {
+            const cfg = await schoolModel.getSchoolConfig(effectiveHash);
+            if (cfg && cfg.emoji) emoji = cfg.emoji;
+        }
+    } catch (err) {}
+
+    if (session) {
+        session.step = 'WELCOME';
+        session.intent = null;
+        session.student = null;
+        session.students = [];
+        delete session.targetSchoolHash;
+        delete session.targetSchool;
+        sessionModel.resetTransientFlow(session);
+    }
+
+    return {
+        response: getOfflineMessage(emoji),
+        options: [],
+        isIdentified: false,
+        blocked: true
+    };
 }
 
 function formatUrl(url) {
@@ -85,6 +127,23 @@ function resolveApiToken(school, fallbackConfig = null) {
         env.dksoftApiToken ||
         ''
     ).toString().trim();
+}
+
+async function resolveUnitApiToken(hash, targetSchool = null, fallbackConfig = null) {
+    const effectiveHash = (targetSchool && targetSchool.hash) || hash;
+    if (targetSchool && (targetSchool.schoolKey || targetSchool.id !== undefined)) {
+        const schools = effectiveHash ? await schoolModel.getFranchiseSchools(effectiveHash) : [];
+        const matched = schools.find(s =>
+            (targetSchool.schoolKey && s.schoolKey === targetSchool.schoolKey) ||
+            (targetSchool.id !== undefined && String(s.id) === String(targetSchool.id))
+        );
+        if (!matched) {
+            return '';
+        }
+        return (matched.api_token || '').toString().trim();
+    }
+    const cfg = fallbackConfig || (effectiveHash ? await schoolModel.getSchoolConfig(effectiveHash) : null);
+    return resolveApiToken(null, cfg);
 }
 
 async function getAvailableOptions(hash, studentId = null) {
@@ -242,6 +301,8 @@ async function buildMenuResetPayload(session, { keepStudent = false } = {}) {
 async function fetchFranchiseCoursesForCadastro(schools) {
     const courseMap = new Map();
     let failedCount = 0;
+    let configuredCount = 0;
+    let offlineOrAuthCount = 0;
 
     await Promise.all((schools || []).map(async (school) => {
         const apiToken = resolveApiToken(school);
@@ -249,6 +310,7 @@ async function fetchFranchiseCoursesForCadastro(schools) {
             failedCount++;
             return;
         }
+        configuredCount++;
         try {
             const pacotes = await dksoftApiService.getPacotes(apiToken, { timeout: 8000 });
             for (const p of (pacotes || [])) {
@@ -267,13 +329,17 @@ async function fetchFranchiseCoursesForCadastro(schools) {
             }
         } catch (err) {
             failedCount++;
+            if (dksoftApiService.isTokenOrConnectionError(err)) {
+                offlineOrAuthCount++;
+            }
             console.warn(`[Interessados] Não foi possível consultar pacotes da escola [${school.nome_fantasia}]:`, err.message);
         }
     }));
 
     return {
         courses: Array.from(courseMap.values()),
-        incompleteCourses: failedCount > 0
+        incompleteCourses: failedCount > 0,
+        allUnitsOffline: configuredCount === 0 || offlineOrAuthCount === configuredCount
     };
 }
 
@@ -370,10 +436,12 @@ async function buildCadastroResultPayload(session, selectedSchool, selectedCours
 async function processBoleto(hash, session, studentId, studentName) {
     try {
         const config = (await schoolModel.getSchoolConfig(hash)) || {};
-        const apiToken = resolveApiToken(session && session.targetSchool, config);
+        const apiToken = await resolveUnitApiToken(hash, session && session.targetSchool, config);
 
         if (!apiToken) {
-            return 'Este atendimento está temporariamente indisponível. Por favor, entre em contato com a secretaria.';
+            const missingTokenErr = new Error('Token da API DKSOFT não configurado para a unidade.');
+            missingTokenErr.status = 401;
+            throw missingTokenErr;
         }
 
         const parcelas = await dksoftApiService.getParcelasAbertas(apiToken, studentId);
@@ -440,7 +508,10 @@ async function processBoleto(hash, session, studentId, studentName) {
         messageParts.push('Se precisar de algo mais, escolha outra opção ou digite **Sair**.');
         return messageParts;
     } catch (err) {
-        console.error('Erro ao buscar parcelas via API:', err);
+        console.error('Erro ao buscar parcelas via API:', err.message);
+        if (dksoftApiService.isTokenOrConnectionError(err)) {
+            throw err;
+        }
         return 'Desculpe, ocorreu um erro ao consultar seus boletos. Por favor, tente novamente ou fale com a secretaria.';
     }
 }
@@ -448,23 +519,32 @@ async function processBoleto(hash, session, studentId, studentName) {
 async function getStudentStatus(hash, studentId, targetSchool = null) {
     try {
         const config = await schoolModel.getSchoolConfig(hash);
-        const apiToken = resolveApiToken(targetSchool, config);
-        if (apiToken) {
-            const aluno = await dksoftApiService.getAlunoPorId(apiToken, studentId);
-            if (aluno && aluno.situacao) {
-                return aluno.situacao.trim();
-            }
+        const apiToken = await resolveUnitApiToken(hash, targetSchool, config);
+        if (!apiToken) {
+            return { status: '', offline: true };
+        }
+        const aluno = await dksoftApiService.getAlunoPorId(apiToken, studentId);
+        if (aluno && aluno.situacao) {
+            return { status: aluno.situacao.trim(), offline: false };
         }
     } catch (err) {
         console.error('Erro ao verificar status do aluno via API:', err.message);
+        if (dksoftApiService.isTokenOrConnectionError(err)) {
+            return { status: '', offline: true };
+        }
     }
-    return '';
+    return { status: '', offline: false };
 }
 
 async function showBoletimForCourse(targetHash, session, selectedCourse) {
     try {
         const config = (await schoolModel.getSchoolConfig(targetHash)) || {};
-        const apiToken = resolveApiToken(session && session.targetSchool, config);
+        const apiToken = await resolveUnitApiToken(targetHash, session && session.targetSchool, config);
+        if (!apiToken) {
+            const missingErr = new Error('Token não configurado para a unidade.');
+            missingErr.status = 401;
+            throw missingErr;
+        }
         const todasProvas = await dksoftApiService.getProvasAluno(apiToken, session.student.id);
 
         const matriculaStr = selectedCourse.dataMatricula ? ` | Matrícula: ${formatDate(selectedCourse.dataMatricula)}` : '';
@@ -497,9 +577,15 @@ async function showBoletimForCourse(targetHash, session, selectedCourse) {
             isIdentified: true
         };
     } catch (err) {
-        console.error('Erro ao buscar notas do boletim via API:', err);
-        session.step = 'WELCOME';
+        console.error('Erro ao buscar notas do boletim via API:', err.message);
         const greetingHash = (session && session.hash) || targetHash;
+        if (dksoftApiService.isTokenOrConnectionError(err)) {
+            if (!(await isChatbotConfigured(greetingHash))) {
+                return await buildOfflineBlockedPayload(session, greetingHash);
+            }
+            return await buildMenuResetPayload(session, { keepStudent: false });
+        }
+        session.step = 'WELCOME';
         const greeting = await getGreetingMessage(greetingHash, session.student.id, session.student.nome);
         return {
             response: 'Ocorreu um erro ao consultar seu boletim. Por favor, tente novamente ou fale com a secretaria.',
@@ -512,17 +598,14 @@ async function showBoletimForCourse(targetHash, session, selectedCourse) {
 async function handleBoletimCourseSelection(hash, session) {
     try {
         const config = (await schoolModel.getSchoolConfig(hash)) || {};
-        const apiToken = resolveApiToken(session && session.targetSchool, config);
+        const apiToken = await resolveUnitApiToken(hash, session && session.targetSchool, config);
         const greetingHash = (session && session.hash) || hash;
 
         if (!apiToken) {
-            session.step = 'WELCOME';
-            const greeting = await getGreetingMessage(greetingHash, session.student.id, session.student.nome);
-            return {
-                response: 'Este atendimento está temporariamente indisponível. Por favor, entre em contato com a secretaria.',
-                options: greeting.options,
-                isIdentified: true
-            };
+            if (!(await isChatbotConfigured(greetingHash))) {
+                return await buildOfflineBlockedPayload(session, greetingHash);
+            }
+            return await buildMenuResetPayload(session, { keepStudent: false });
         }
 
         const cursos = await dksoftApiService.getCursosAluno(apiToken, session.student.id);
@@ -572,9 +655,15 @@ async function handleBoletimCourseSelection(hash, session) {
             isIdentified: true
         };
     } catch (err) {
-        console.error('Erro ao buscar cursos do aluno para boletim via API:', err);
-        session.step = 'WELCOME';
+        console.error('Erro ao buscar cursos do aluno para boletim via API:', err.message);
         const greetingHash = (session && session.hash) || hash;
+        if (dksoftApiService.isTokenOrConnectionError(err)) {
+            if (!(await isChatbotConfigured(greetingHash))) {
+                return await buildOfflineBlockedPayload(session, greetingHash);
+            }
+            return await buildMenuResetPayload(session, { keepStudent: false });
+        }
+        session.step = 'WELCOME';
         const greeting = await getGreetingMessage(greetingHash, session.student.id, session.student.nome);
         return {
             response: 'Ocorreu um erro ao buscar seus cursos. Por favor, tente novamente ou fale com a secretaria.',
@@ -657,7 +746,17 @@ async function resolveIdentifiedStudentOutcome(session, row, targetHash) {
     session.step = 'WELCOME';
     let responseText = '';
     if (session.intent === 'boleto') {
-        responseText = await processBoleto(targetHash, session, session.student.id, session.student.nome);
+        try {
+            responseText = await processBoleto(targetHash, session, session.student.id, session.student.nome);
+        } catch (err) {
+            if (dksoftApiService.isTokenOrConnectionError(err)) {
+                if (!(await isChatbotConfigured(session.hash))) {
+                    return await buildOfflineBlockedPayload(session, targetHash);
+                }
+                return await buildMenuResetPayload(session, { keepStudent: false });
+            }
+            throw err;
+        }
     }
 
     const greeting = await getGreetingMessage(session.hash, session.student.id, session.student.nome);
@@ -732,9 +831,8 @@ function matchesRestrictedDemoStudent(aluno, rawInput) {
         return phones.some(p => p && (p === digits || p.endsWith(digits) || digits.endsWith(p)));
     }
 
-    const matricula = String(aluno.matricula || '').trim().toLowerCase();
     const idStr = String(aluno.id_aluno || '').trim().toLowerCase();
-    return Boolean((matricula && lower === matricula) || (idStr && lower === idStr));
+    return Boolean(/^\d+$/.test(trimmed) && idStr && lower === idStr);
 }
 
 async function handleWelcomeStep(session, cleanText) {
@@ -792,9 +890,19 @@ async function handleWelcomeStep(session, cleanText) {
     if (selectedOption.id === 'financeiro') {
         session.intent = 'boleto';
         if (session.student) {
-            const responseText = await processBoleto(targetHash, session, session.student.id, session.student.nome);
-            const greeting = await getGreetingMessage(targetHash, session.student.id, session.student.nome);
-            return { response: responseText, options: greeting.options, isIdentified: true };
+            try {
+                const responseText = await processBoleto(targetHash, session, session.student.id, session.student.nome);
+                const greeting = await getGreetingMessage(targetHash, session.student.id, session.student.nome);
+                return { response: responseText, options: greeting.options, isIdentified: true };
+            } catch (err) {
+                if (dksoftApiService.isTokenOrConnectionError(err)) {
+                    if (!(await isChatbotConfigured(session.hash))) {
+                        return await buildOfflineBlockedPayload(session, targetHash);
+                    }
+                    return await buildMenuResetPayload(session, { keepStudent: false });
+                }
+                throw err;
+            }
         }
         session.step = 'AWAITING_IDENTIFICATION';
         return {
@@ -882,7 +990,10 @@ async function handleWelcomeStep(session, cleanText) {
         const schools = await schoolModel.getFranchiseSchools(session.hash);
 
         if (schools && schools.length > 1) {
-            const { courses, incompleteCourses } = await fetchFranchiseCoursesForCadastro(schools);
+            const { courses, incompleteCourses, allUnitsOffline } = await fetchFranchiseCoursesForCadastro(schools);
+            if (allUnitsOffline) {
+                return await buildOfflineBlockedPayload(session);
+            }
             if (courses.length > 0) {
                 session.step = 'CADASTRO_COURSE_SELECTION';
                 session.cadastroCourses = courses;
@@ -1299,14 +1410,22 @@ async function processIncomingMessage(sessionId, message, hash, { isWhatsApp = f
 
         if (!payload && session.student) {
             const targetHash = session.targetSchoolHash || session.hash;
-            const status = await getStudentStatus(targetHash, session.student.id, session.targetSchool);
-            if (status === 'B') {
+            const statusCheck = await getStudentStatus(targetHash, session.student.id, session.targetSchool);
+            if (statusCheck.offline) {
+                if (!(await isChatbotConfigured(session.hash))) {
+                    payload = await buildOfflineBlockedPayload(session, targetHash);
+                } else {
+                    session.student = null;
+                    delete session.targetSchoolHash;
+                    delete session.targetSchool;
+                }
+            } else if (statusCheck.status === 'B') {
                 const blocked = await getBlockedResponse(targetHash, session.targetSchool);
                 session.student = null;
                 session.step = 'BLOCKED_REDIRECT';
                 session.availableOptions = blocked.options;
                 payload = blocked;
-            } else if (status === 'I') {
+            } else if (statusCheck.status === 'I') {
                 session.student = null;
                 session.step = 'WELCOME';
                 delete session.targetSchoolHash;
@@ -1331,12 +1450,16 @@ async function processIncomingMessage(sessionId, message, hash, { isWhatsApp = f
                         : null;
 
                     const schoolsToSearch = await schoolModel.getFranchiseSchools(session.hash);
+                    let configuredUnitsCount = 0;
+                    let offlineUnitsCount = 0;
+
                     const allResultsNested = await Promise.all(schoolsToSearch.map(async (school) => {
                         const apiToken = resolveApiToken(school);
                         if (!apiToken) {
                             console.warn(`[Identificação] Escola [${school.nome_fantasia}] sem Token da API DKSOFT cadastrado.`);
                             return [];
                         }
+                        configuredUnitsCount++;
                         if (isRestrictedDemo && !allowedDemoStudentId) {
                             return [];
                         }
@@ -1362,90 +1485,101 @@ async function processIncomingMessage(sessionId, message, hash, { isWhatsApp = f
                             }
                             return alunos.map(aluno => ({
                                 ...aluno,
+                                schoolId: school.id,
                                 schoolKey: school.schoolKey || school.hash,
                                 schoolHash: school.hash,
                                 schoolName: school.nome_fantasia,
-                                apiToken: apiToken,
                                 atendimentoNumero: school.atendimento_numero || '',
                                 cadastroLink: school.cadastro_interessados_link || ''
                             }));
                         } catch (err) {
+                            if (dksoftApiService.isTokenOrConnectionError(err)) {
+                                offlineUnitsCount++;
+                            }
                             console.error(`Erro ao consultar API DKSoft da escola ${school.nome_fantasia}:`, err.message);
                             return [];
                         }
                     }));
 
-                    const allResults = allResultsNested.flat();
-                    const activeOrBlocked = allResults.filter(row => row.situacao !== 'I');
-
-                    if (allResults.length > 0 && activeOrBlocked.length === 0) {
-                        payload = { response: 'Não localizei o cadastro ativo', options: [], isIdentified: false };
-                    } else if (activeOrBlocked.length === 0) {
-                        payload = {
-                            response: 'Hmmmm 🤔 \n\n Não encontrei nenhum aluno cadastrado com esse CPF, E-mail ou Telefone. 🔍\n\nPor favor, digite os dados novamente ou digite **Sair** para voltar ao início.',
-                            options: [],
-                            isIdentified: false
-                        };
+                    if (configuredUnitsCount === 0 || offlineUnitsCount === configuredUnitsCount) {
+                        payload = await buildOfflineBlockedPayload(session);
                     } else {
-                        const uniqueSchoolKeys = [...new Set(activeOrBlocked.map(row => row.schoolKey))];
-                        if (uniqueSchoolKeys.length === 1) {
-                            const schoolMatches = activeOrBlocked.filter(row => row.schoolKey === uniqueSchoolKeys[0]);
-                            const matchedMeta = schoolMatches[0];
-                            session.targetSchoolHash = matchedMeta.schoolHash;
-                            session.targetSchool = {
-                                schoolKey: matchedMeta.schoolKey,
-                                hash: matchedMeta.schoolHash,
-                                nome_fantasia: matchedMeta.schoolName,
-                                api_token: matchedMeta.apiToken,
-                                atendimento_numero: matchedMeta.atendimentoNumero,
-                                cadastro_interessados_link: matchedMeta.cadastroLink
+                        const allResults = allResultsNested.flat();
+                        const activeOrBlocked = allResults.filter(row => row.situacao !== 'I');
+
+                        if (allResults.length > 0 && activeOrBlocked.length === 0) {
+                            payload = { response: 'Não localizei o cadastro ativo', options: [], isIdentified: false };
+                        } else if (activeOrBlocked.length === 0) {
+                            payload = {
+                                response: 'Hmmmm 🤔 \n\n Não encontrei nenhum aluno cadastrado com esse CPF, E-mail ou Telefone. 🔍\n\nPor favor, digite os dados novamente ou digite **Sair** para voltar ao início.',
+                                options: [],
+                                isIdentified: false
                             };
-
-                            payload = schoolMatches.length === 1
-                                ? await resolveIdentifiedStudentOutcome(session, schoolMatches[0], session.targetSchoolHash)
-                                : buildStudentListPayload(session, schoolMatches, false);
                         } else {
-                            session.matchingStudents = activeOrBlocked;
-                            const uniqueSchools = [];
-                            const seenKeys = new Set();
-                            for (const match of activeOrBlocked) {
-                                if (!seenKeys.has(match.schoolKey)) {
-                                    seenKeys.add(match.schoolKey);
-                                    uniqueSchools.push({
-                                        schoolKey: match.schoolKey,
-                                        hash: match.schoolHash,
-                                        name: match.schoolName,
-                                        api_token: match.apiToken,
-                                        atendimento_numero: match.atendimentoNumero,
-                                        cadastro_interessados_link: match.cadastroLink
-                                    });
+                            const uniqueSchoolKeys = [...new Set(activeOrBlocked.map(row => row.schoolKey))];
+                            if (uniqueSchoolKeys.length === 1) {
+                                const schoolMatches = activeOrBlocked.filter(row => row.schoolKey === uniqueSchoolKeys[0]);
+                                const matchedMeta = schoolMatches[0];
+                                session.targetSchoolHash = matchedMeta.schoolHash;
+                                session.targetSchool = {
+                                    id: matchedMeta.schoolId,
+                                    schoolKey: matchedMeta.schoolKey,
+                                    hash: matchedMeta.schoolHash,
+                                    nome_fantasia: matchedMeta.schoolName,
+                                    atendimento_numero: matchedMeta.atendimentoNumero,
+                                    cadastro_interessados_link: matchedMeta.cadastroLink
+                                };
+
+                                payload = schoolMatches.length === 1
+                                    ? await resolveIdentifiedStudentOutcome(session, schoolMatches[0], session.targetSchoolHash)
+                                    : buildStudentListPayload(session, schoolMatches, false);
+                            } else {
+                                session.matchingStudents = activeOrBlocked;
+                                const uniqueSchools = [];
+                                const seenKeys = new Set();
+                                for (const match of activeOrBlocked) {
+                                    if (!seenKeys.has(match.schoolKey)) {
+                                        seenKeys.add(match.schoolKey);
+                                        uniqueSchools.push({
+                                            id: match.schoolId,
+                                            schoolKey: match.schoolKey,
+                                            hash: match.schoolHash,
+                                            name: match.schoolName,
+                                            atendimento_numero: match.atendimentoNumero,
+                                            cadastro_interessados_link: match.cadastroLink
+                                        });
+                                    }
                                 }
+                                session.matchingSchools = uniqueSchools;
+                                session.step = 'AWAITING_UNIT_SELECTION';
+
+                                let listResponse = 'Identifiquei seu cadastro em mais de uma unidade. Por favor, escolha qual delas você deseja acessar digitando o número correspondente:\n\n';
+                                uniqueSchools.forEach((s, idx) => {
+                                    listResponse += `${idx + 1} - **${s.name}**\n`;
+                                });
+                                listResponse += '\nDigite apenas o número da opção (ex: "1" ou "2").';
+
+                                const unitOptions = uniqueSchools.map((s, idx) => ({
+                                    id: `school_${s.schoolKey}`,
+                                    label: s.name,
+                                    value: String(idx + 1)
+                                }));
+
+                                payload = { response: listResponse, options: unitOptions, isIdentified: false };
                             }
-                            session.matchingSchools = uniqueSchools;
-                            session.step = 'AWAITING_UNIT_SELECTION';
-
-                            let listResponse = 'Identifiquei seu cadastro em mais de uma unidade. Por favor, escolha qual delas você deseja acessar digitando o número correspondente:\n\n';
-                            uniqueSchools.forEach((s, idx) => {
-                                listResponse += `${idx + 1} - **${s.name}**\n`;
-                            });
-                            listResponse += '\nDigite apenas o número da opção (ex: "1" ou "2").';
-
-                            const unitOptions = uniqueSchools.map((s, idx) => ({
-                                id: `school_${s.schoolKey}`,
-                                label: s.name,
-                                value: String(idx + 1)
-                            }));
-
-                            payload = { response: listResponse, options: unitOptions, isIdentified: false };
                         }
                     }
                 } catch (err) {
                     console.error('Erro ao consultar API DKSoft:', err);
-                    payload = {
-                        response: 'Ops, ocorreu um erro ao consultar seus dados no momento 😕. Por favor, tente novamente ou fale com a secretaria.',
-                        options: [],
-                        isIdentified: false
-                    };
+                    if (dksoftApiService.isTokenOrConnectionError(err) && !(await isChatbotConfigured(session.hash))) {
+                        payload = await buildOfflineBlockedPayload(session);
+                    } else {
+                        payload = {
+                            response: 'Ops, ocorreu um erro ao consultar seus dados no momento 😕. Por favor, tente novamente ou fale com a secretaria.',
+                            options: [],
+                            isIdentified: false
+                        };
+                    }
                 }
             } else if (session.step === 'AWAITING_UNIT_SELECTION') {
                 const choice = parseInt(text, 10);
@@ -1464,10 +1598,10 @@ async function processIncomingMessage(sessionId, message, hash, { isWhatsApp = f
                     const selectedSchool = session.matchingSchools[choice - 1];
                     session.targetSchoolHash = selectedSchool.hash;
                     session.targetSchool = {
+                        id: selectedSchool.id,
                         schoolKey: selectedSchool.schoolKey,
                         hash: selectedSchool.hash,
                         nome_fantasia: selectedSchool.name,
-                        api_token: selectedSchool.api_token,
                         atendimento_numero: selectedSchool.atendimento_numero,
                         cadastro_interessados_link: selectedSchool.cadastro_interessados_link
                     };

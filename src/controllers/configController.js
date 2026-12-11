@@ -172,7 +172,7 @@ async function addSchool(req, res) {
         if (!empresa || (!empresa.codigo && !empresa.nome_fantasia && !empresa.razao_social)) {
             return res.status(400).json({
                 success: false,
-                error: 'Token da API DKSOFT inválido ou empresa não localizada.'
+                error: 'DK-TOKEN inválido ou empresa não localizada.'
             });
         }
 
@@ -208,7 +208,13 @@ async function addSchool(req, res) {
             atendimento_numero
         });
 
+        dksoftApiService.markTokenHealth(cleanToken, {
+            valid: true,
+            status: 'online',
+            message: 'Conexão, token e permissões válidos.'
+        });
         await sessionModel.clearOptionsCache(updatedConfig, hashParam);
+        await sessionModel.clearSchoolSessions(updatedConfig, hashParam);
 
         return res.json({
             success: true,
@@ -252,6 +258,14 @@ async function checkSchoolsHealth(req, res) {
         const entries = [];
         for (const school of schools) {
             if (!apiHealthy) {
+                if (school && school.api_token) {
+                    dksoftApiService.markTokenHealth(school.api_token, {
+                        valid: false,
+                        status: 'api_offline',
+                        message: healthError || 'API DKSOFT indisponível.',
+                        ttl: dksoftApiService.TOKEN_OFFLINE_COOLDOWN_MS
+                    });
+                }
                 entries.push([String(school.id), {
                     valid: false,
                     apiHealthy: false,
@@ -330,10 +344,23 @@ async function removeSchool(req, res) {
 
     try {
         const prevConfig = await schoolModel.getSchoolConfig(hashParam);
+        const removedUnit = prevConfig && Array.isArray(prevConfig.schools)
+            ? prevConfig.schools.find(s => String(s.id) === String(schoolId))
+            : null;
         const result = await schoolModel.removeManagedSchool(hashParam, schoolId, { newPrincipalRowId });
         const updatedConfig = result.config;
+
+        if (removedUnit && removedUnit.api_token) {
+            dksoftApiService.clearTokenHealth(removedUnit.api_token);
+        }
+        if (prevConfig && prevConfig.api_token && (!updatedConfig || updatedConfig.api_token !== prevConfig.api_token)) {
+            dksoftApiService.clearTokenHealth(prevConfig.api_token);
+        }
+
         await sessionModel.clearOptionsCache(prevConfig, hashParam);
         await sessionModel.clearOptionsCache(updatedConfig);
+        await sessionModel.clearSchoolSessions(prevConfig, hashParam);
+        await sessionModel.clearSchoolSessions(updatedConfig);
 
         if (result.principalChanged && result.newPrincipalId && result.newPrincipalHash) {
             await adminAuthService.issueAdminSession(req, res, {
@@ -451,8 +478,15 @@ async function saveConfig(req, res) {
             sharedConfig: configData
         });
 
+        if (api_token !== undefined && config.api_token && config.api_token !== configData.api_token) {
+            dksoftApiService.clearTokenHealth(config.api_token);
+        }
+
         const freshConfig = await schoolModel.getSchoolConfig(hashParam);
         await sessionModel.clearOptionsCache(freshConfig, hashParam);
+        if (api_token !== undefined) {
+            await sessionModel.clearSchoolSessions(freshConfig, hashParam);
+        }
 
         return res.json({
             success: true,

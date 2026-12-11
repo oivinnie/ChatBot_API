@@ -85,16 +85,40 @@ function setCachedOptions(hash, options) {
     globalOptionsCache[hash] = { data: options, timestamp: Date.now() };
 }
 
+async function collectSchoolKeys(school, extraHash = null) {
+    const keys = new Set();
+    if (extraHash) keys.add(String(extraHash));
+    if (school) {
+        if (school.hash) keys.add(String(school.hash));
+        if (school.id_atendimento) keys.add(String(school.id_atendimento));
+        if (school.franquia_id) {
+            const peers = await schoolModel.getFranchisePeerIds(school.franquia_id);
+            for (const r of peers) {
+                if (r.hash) keys.add(String(r.hash));
+                if (r.id_atendimento) keys.add(String(r.id_atendimento));
+            }
+        }
+    }
+    return keys;
+}
+
 async function clearOptionsCache(school, extraHash = null) {
-    if (extraHash) delete globalOptionsCache[extraHash];
-    if (!school) return;
-    if (school.hash) delete globalOptionsCache[school.hash];
-    if (school.id_atendimento) delete globalOptionsCache[String(school.id_atendimento)];
-    if (school.franquia_id) {
-        const peers = await schoolModel.getFranchisePeerIds(school.franquia_id);
-        for (const r of peers) {
-            if (r.hash) delete globalOptionsCache[r.hash];
-            if (r.id_atendimento) delete globalOptionsCache[String(r.id_atendimento)];
+    const keys = await collectSchoolKeys(school, extraHash);
+    for (const key of keys) {
+        delete globalOptionsCache[key];
+    }
+}
+
+async function clearSchoolSessions(school, extraHash = null) {
+    const keys = await collectSchoolKeys(school, extraHash);
+    if (keys.size === 0) return;
+
+    for (const [sessionId, session] of Object.entries(sessions)) {
+        if (!session) continue;
+        const sessionHash = session.hash ? String(session.hash) : '';
+        const targetHash = session.targetSchoolHash ? String(session.targetSchoolHash) : '';
+        if ((sessionHash && keys.has(sessionHash)) || (targetHash && keys.has(targetHash))) {
+            delete sessions[sessionId];
         }
     }
 }
@@ -108,6 +132,7 @@ module.exports = {
     getCachedOptions,
     setCachedOptions,
     clearOptionsCache,
+    clearSchoolSessions,
     cleanExpiredSessions,
     SESSION_TTL
 };
